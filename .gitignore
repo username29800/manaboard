@@ -1,0 +1,25 @@
+# 빌드 산출물
+/bin/
+/dist/
+*.exe
+*.test
+*.out
+coverage.*
+
+# 빌드 시 생성되는 정적 파일 (툴체인에서 복사/컴파일)
+/web/static/wasm_exec.js
+/web/static/manakey.wasm
+
+# 런타임 데이터 / 비밀 — 절대 커밋하지 말 것
+/data/
+/dev-data/
+*.mbk
+*.mbkey
+*.pem
+*.key
+*.passphrase
+
+# 편집기
+.idea/
+*.swp
+.DS_Store

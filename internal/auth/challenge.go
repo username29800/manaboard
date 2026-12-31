@@ -1,0 +1,123 @@
+package auth
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/binary"
+	"sync"
+	"time"
+
+	"manaboard/internal/crypto/hybridsig"
+)
+
+const (
+	// SignPurpose 는 로그인 챌린지 서명의 도메인 분리 문자열.
+	SignPurpose  = "auth/login"
+	challengeTTL = 60 * time.Second
+	maxPending   = 100_000
+)
+
+// Challenge 는 1회용 로그인 챌린지.
+type Challenge struct {
+	ID      string    `json:"id"`
+	UserID  string    `json:"user"`
+	KeyID   string    `json:"kid"`
+	Origin  string    `json:"origin"`
+	Server  string    `json:"server"`
+	Expires time.Time `json:"expires"`
+	nonce   [32]byte
+}
+
+// Message 는 클라이언트가 서명할 정규화된 바이트열.
+// 모든 필드를 길이 접두사로 연결해 필드 경계 모호성을 없앤다.
+func (c *Challenge) Message() []byte {
+	var b []byte
+	put := func(s []byte) {
+		b = binary.BigEndian.AppendUint32(b, uint32(len(s)))
+		b = append(b, s...)
+	}
+	put([]byte("manaboard-login-v1"))
+	put([]byte(c.Server))
+	put([]byte(c.Origin))
+	put([]byte(c.UserID))
+	put([]byte(c.KeyID))
+	put(c.nonce[:])
+	b = binary.BigEndian.AppendUint64(b, uint64(c.Expires.Unix()))
+	return b
+}
+
+// Authenticator 는 챌린지 발급과 검증을 담당한다.
+type Authenticator struct {
+	ServerID string
+	Origin   string // 예: https://wiki.example.com — 서명 메시지에 포함
+	reg      *Registry
+	mu       sync.Mutex
+	pending  map[string]*Challenge
+	now      func() time.Time
+}
+
+// NewAuthenticator 를 만든다.
+func NewAuthenticator(serverID, origin string, reg *Registry) *Authenticator {
+	return &Authenticator{ServerID: serverID, Origin: origin, reg: reg, pending: map[string]*Challenge{}, now: time.Now}
+}
+
+// Issue 는 챌린지를 발급한다. 계정/키 존재 여부와 무관하게 항상 발급한다(열거 방지).
+func (a *Authenticator) Issue(userID, keyID string) (*Challenge, error) {
+	c := &Challenge{UserID: userID, KeyID: keyID, Origin: a.Origin, Server: a.ServerID, Expires: a.now().Add(challengeTTL).Truncate(time.Second)}
+	rand.Read(c.nonce[:])
+	c.ID = base64.RawURLEncoding.EncodeToString(c.nonce[:])
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.gcLocked()
+	if len(a.pending) >= maxPending {
+		return nil, ErrAuthFailed
+	}
+	a.pending[c.ID] = c
+	return c, nil
+}
+
+// Verify 는 서명을 검증하고 성공 시 사용자 ID 와 키 ID 를 반환한다.
+// 챌린지는 성공/실패와 무관하게 즉시 소모된다(재전송 공격 방지).
+func (a *Authenticator) Verify(challengeID string, sig []byte) (userID, keyID string, err error) {
+	a.mu.Lock()
+	c, ok := a.pending[challengeID]
+	delete(a.pending, challengeID)
+	a.mu.Unlock()
+	if !ok || a.now().After(c.Expires) {
+		return "", "", ErrAuthFailed
+	}
+	pub, found := a.reg.lookupKey(c.UserID, c.KeyID)
+	if !found {
+		// 존재하지 않는 키에도 검증 비용을 지불해 타이밍 차이를 줄인다.
+		pub = dummyPublicKey()
+	}
+	if hybridsig.Verify(pub, SignPurpose, c.Message(), sig) != nil || !found {
+		return "", "", ErrAuthFailed
+	}
+	return c.UserID, c.KeyID, nil
+}
+
+func (a *Authenticator) gcLocked() {
+	now := a.now()
+	for id, c := range a.pending {
+		if now.After(c.Expires) {
+			delete(a.pending, id)
+		}
+	}
+}
+
+var (
+	dummyOnce sync.Once
+	dummyPub  *hybridsig.PublicKey
+)
+
+func dummyPublicKey() *hybridsig.PublicKey {
+	dummyOnce.Do(func() {
+		k, err := hybridsig.Generate()
+		if err != nil {
+			panic(err)
+		}
+		dummyPub = k.Public()
+	})
+	return dummyPub
+}
