@@ -46,9 +46,33 @@
     }
   }, true);
 
-  // --- 키 파일 로그인 ---
+  // 선택한 라디오 값(name 으로 찾는다). 선택이 없으면 기본값.
+  const picked = (form, name, dflt) => { const r = form.querySelector('input[name="' + name + '"]:checked'); return r ? r.value : dflt; };
+
+  // --- 키 파일 로그인: 패스프레이즈 또는 잠금 파일(두 번째 키 파일)로 연다 ---
   const loginForm = $("login-form");
   if (loginForm) {
+    const method = () => picked(loginForm, "login-method", "passphrase");
+    const syncLogin = () => {
+      const f = method() === "file";
+      $("pass-field").classList.toggle("mb-hidden", f);
+      $("passphrase").required = !f;
+      $("unlock-field").classList.toggle("mb-hidden", !f);
+      $("unlockfile").required = f;
+    };
+    loginForm.addEventListener("change", async (ev) => {
+      // 키 파일을 고르면 그 파일의 잠금 방식을 읽어 자동으로 맞춘다(평문 메타데이터만 읽음).
+      if (ev.target.id === "keyfile" && ev.target.files[0]) {
+        try {
+          await loadWasm();
+          const info = manakey.inspect(await ev.target.files[0].text());
+          const r = loginForm.querySelector('input[name="login-method"][value="' + (info.unlock === "file" ? "file" : "passphrase") + '"]');
+          if (r) r.checked = true;
+        } catch (e) { /* 형식 오류는 로그인할 때 알린다 */ }
+      }
+      syncLogin();
+    });
+    syncLogin();
     loginForm.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const pass = $("passphrase");
@@ -59,15 +83,20 @@
         const info = manakey.inspect(keyText);
         const user = $("user").value;
         if (info.user !== user) throw new Error("키 파일의 사용자 ID 가 다릅니다.");
+        const useFile = method() === "file";
+        if ((info.unlock === "file") !== useFile) throw new Error(M("unlockmismatch", "이 키 파일은 다른 잠금 해제 방법을 씁니다."));
+        const unlockText = useFile ? await $("unlockfile").files[0].text() : "";
         const ch = await api("/api/auth/challenge", { User: user, KeyID: info.kid });
         say("status", M("signing", "서명하는 중…"));
-        const sig = manakey.sign(keyText, pass.value, ch.message); // 개인키는 WASM 메모리 밖으로 나가지 않음
+        // 개인키와 잠금 파일의 비밀은 WASM 메모리 밖으로 나가지 않음
+        const sig = useFile ? manakey.signPair(keyText, unlockText, ch.message) : manakey.sign(keyText, pass.value, ch.message);
         pass.value = "";
         const res = await api("/api/auth/verify", { ID: ch.id, Signature: sig });
         location.assign(res.next || "/");
       } catch (e) {
         pass.value = "";
-        say("status", M("loginfail", "로그인에 실패했습니다. ") + (e.message && e.message.length < 80 ? e.message : ""));
+        const msg = /does not match/.test(e.message || "") ? M("unlockother", "잠금 파일이 이 키 파일의 짝이 아닙니다.") : e.message;
+        say("status", M("loginfail", "로그인에 실패했습니다. ") + (msg && msg.length < 80 ? msg : ""));
       }
     });
   }
@@ -75,26 +104,71 @@
   // --- 마이페이지: 브라우저 안에서 키 생성 → 키 파일 내려받기 → 공개키만 등록 ---
   const kg = $("keygen-form");
   if (kg) {
+    const p1 = $("kg-pass"), p2 = $("kg-pass2");
+    const method = () => picked(kg, "kg-method", "passphrase");
+    const syncKg = () => {
+      const f = method() === "file";
+      $("kg-pass-fields").classList.toggle("mb-hidden", f);
+      p1.required = p2.required = !f;
+      $("kg-file-note").classList.toggle("mb-hidden", !f);
+    };
+    kg.addEventListener("change", syncKg);
+    syncKg();
+    // 텍스트를 파일로 내려받는다. 같은 파일을 다시 받을 수 있게 주소를 돌려준다(페이지를 떠날 때까지 유지).
+    const save = (text, name) => {
+      const url = URL.createObjectURL(new Blob([text], { type: "application/octet-stream" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      return url;
+    };
+    const again = (url, name, label) => {
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      a.className = "mb-btn mb-ghost";
+      a.textContent = label;
+      $("kg-downloads").appendChild(a);
+    };
     kg.addEventListener("submit", async (ev) => {
       ev.preventDefault();
-      const p1 = $("kg-pass"), p2 = $("kg-pass2");
-      if (p1.value !== p2.value) { say("kg-status", M("kgmismatch", "패스프레이즈 확인이 일치하지 않습니다.")); return; }
+      const pair = method() === "file";
+      if (!pair && p1.value !== p2.value) { say("kg-status", M("kgmismatch", "패스프레이즈 확인이 일치하지 않습니다.")); return; }
       try {
         say("kg-status", M("kgworking", "키를 만드는 중… (수 초 걸릴 수 있습니다)"));
         await loadWasm();
-        const out = manakey.generate(kg.dataset.server, kg.dataset.user, p1.value);
+        const out = pair ? manakey.generatePair(kg.dataset.server, kg.dataset.user)
+                         : manakey.generate(kg.dataset.server, kg.dataset.user, p1.value);
         p1.value = p2.value = "";
-        const blob = new Blob([out.keyFile], { type: "application/octet-stream" });
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(blob);
-        a.download = kg.dataset.user + "-" + out.kid.slice(0, 8) + ".mbkey";
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+        const base = kg.dataset.user + "-" + out.kid.slice(0, 8);
+        const keyURL = save(out.keyFile, base + ".mbkey");
+        let unlockURL = "";
+        if (pair) {
+          // 브라우저가 연속 내려받기를 막을 수 있어 잠깐 뒤에 두 번째 파일을 받고, 다시 받기 단추도 남긴다.
+          await new Promise((r) => setTimeout(r, 600));
+          unlockURL = save(out.unlockFile, base + ".mbunlock");
+        }
         await api("/api/me/keys", { PublicKey: out.publicKey, Label: $("kg-label").value });
-        say("kg-status", M("kgdone", "키 파일을 내려받고 등록했습니다. 안전한 곳에 보관하세요."));
-        setTimeout(() => location.assign("/me?ok=key-added"), 1500);
+        if (!pair) {
+          URL.revokeObjectURL(keyURL);
+          say("kg-status", M("kgdone", "키 파일을 내려받고 등록했습니다. 안전한 곳에 보관하세요."));
+          setTimeout(() => location.assign("/me?ok=key-added"), 1500);
+          return;
+        }
+        kg.classList.add("mb-hidden");
+        say("kg-status", M("kgdone.pair", "키 파일과 잠금 파일을 내려받고 키를 등록했습니다. 두 파일을 따로 보관하세요."));
+        const box = $("kg-downloads");
+        box.classList.remove("mb-hidden");
+        again(keyURL, base + ".mbkey", M("dl.key", "키 파일 다시 받기"));
+        again(unlockURL, base + ".mbunlock", M("dl.unlock", "잠금 파일 다시 받기"));
+        const done = document.createElement("a");
+        done.href = "/me?ok=key-added";
+        done.className = "mb-btn";
+        done.textContent = M("dl.done", "다 받았어요");
+        box.appendChild(done);
       } catch (e) {
         p1.value = p2.value = "";
         say("kg-status", M("failed", "실패했습니다: ") + e.message);

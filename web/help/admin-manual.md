@@ -76,6 +76,7 @@ manactl init -data /srv/manaboard -passphrase-file /run/creds/mb.pass
 
 # 2. 첫 관리자의 키 파일 만들기(이 명령의 패스프레이즈는 키 파일용 — 키링과 다른 값을 쓰세요)
 manactl keygen -data /srv/manaboard -user alice -out alice.mbkey -passphrase-file alice-key.pass
+#    (패스프레이즈 대신 잠금 파일을 쓰려면 -pair: alice.mbkey + alice.mbunlock 이 만들어진다)
 
 # 3. 승인 없이 활성 계정 + 공개키 등록(백업 비밀번호는 15자 이상)
 manactl add-account -data /srv/manaboard -passphrase-file /run/creds/mb.pass \
@@ -303,6 +304,9 @@ manactl verify-backup -from /mnt/backup/manaboard/2027-01-01T0300 -keyring /secu
 | 데이터 키(문서·계정별) | `keys.mbk`, epoch 키로 봉인 | 문서 파기·계정 삭제 때 파기 |
 | 서버 신원 키 | 키링 안 | 체크포인트·백업 목록 서명 |
 | 사용자 키 파일 | 사용자 기기. 서버에는 공개키만 | 사용자가 마이페이지에서 폐기(최대 4개) |
+| 잠금 파일(`.mbunlock`) | 사용자 기기. 서버에 등록되지 않음 | 짝인 키 파일을 폐기하면 함께 쓸모없어짐. 키 개수에 들지 않음 |
+
+사용자는 키 파일을 **패스프레이즈**로 열지, 두 번째 파일인 **잠금 파일**로 열지 고릅니다. 서버는 어느 쪽인지 알 수 없고 알 필요도 없습니다(공개키만 받음). 잠금 파일 방식은 외울 것이 없지만, 두 파일을 함께 도둑맞으면 바로 로그인됩니다. 기밀 문서를 다루는 사용자에게는 보안 키(2차 인증) 등록을 요구하세요.
 
 **키 순환 절차**: 서버 중지 → `manactl rotate` → `manactl verify` → `*.pre-rotate-*` 파일과 이전 epoch 로 만든 백업 삭제 → `manactl drop-epoch -epoch N`. 마지막 단계가 끝나면 옛 백업은 누구도 열 수 없습니다(암호학적 파기).
 

@@ -2,7 +2,8 @@
 //
 //	manactl init        -data DIR                       서버 키링 생성
 //	manactl devcert     -data DIR                       개발용 localhost TLS 인증서 생성
-//	manactl keygen      -data DIR -user ID -out F       키 파일(.mbkey) + 공개키(.pub) 생성 (클라이언트 측 생성과 동일)
+//	manactl keygen      -data DIR -user ID -out F [-pair]  키 파일(.mbkey) + 공개키(.pub) 생성 (클라이언트 측 생성과 동일)
+//	                                                    -pair: 패스프레이즈 대신 잠금 파일(F 의 .mbunlock)로 여는 키
 //	manactl add-account -data DIR -user ID -pub F -password-file P  승인 없이 활성 계정 + 공개키 등록(첫 관리자용)
 //	manactl verify      -data DIR [-checkpoint-dir D]   체크포인트·MAC 체인·이벤트 재생·데이터 키 정합 전체 검증(읽기 전용)
 //	manactl repair      -data DIR                       끊긴 마지막 레코드의 바이트만 잘라냄(변조는 복구하지 않음)
@@ -86,6 +87,7 @@ func main() {
 	from := fs.String("from", "", "백업 디렉터리 (verify-backup, restore)")
 	pubFile := fs.String("pub", "", "공개키 파일 (add-account, keygen 이 만든 .pub)")
 	pwFile := fs.String("password-file", "", "새 계정의 백업 비밀번호 파일 (add-account)")
+	pair := fs.Bool("pair", false, "패스프레이즈 대신 잠금 파일(.mbunlock)로 여는 키 파일을 만든다 (keygen)")
 	fs.Parse(os.Args[2:])
 
 	var err error
@@ -109,7 +111,7 @@ func main() {
 	case "devcert":
 		err = server.WriteDevCert(filepath.Join(*data, "dev-cert.pem"), filepath.Join(*data, "dev-key.pem"))
 	case "keygen":
-		err = cmdKeygen(*user, *out)
+		err = cmdKeygen(*user, *out, *pair)
 	case "add-account":
 		err = cmdAddAccount(*user, *pubFile, *pwFile)
 	case "verify":
@@ -206,13 +208,34 @@ func serverID() (string, error) {
 	return f.ServerID, nil
 }
 
-func cmdKeygen(user, out string) error {
+func cmdKeygen(user, out string, pair bool) error {
 	if user == "" || out == "" {
 		return errors.New("-user and -out are required")
 	}
 	sid, err := serverID()
 	if err != nil {
 		return err
+	}
+	if pair {
+		kt, ut, pub, err := keyfile.CreatePair(sid, user)
+		if err != nil {
+			return err
+		}
+		unlock := strings.TrimSuffix(out, ".mbkey") + ".mbunlock"
+		if err := writeNew(out, []byte(kt)); err != nil {
+			return err
+		}
+		if err := writeNew(unlock, []byte(ut)); err != nil {
+			return err
+		}
+		if err := writeNew(out+".pub", []byte(base64.StdEncoding.EncodeToString(pub.Bytes())+"\n")); err != nil {
+			return err
+		}
+		fmt.Println("key file:", out)
+		fmt.Println("unlock file:", unlock, "(keep it apart from the key file)")
+		fmt.Println("public key:", out+".pub")
+		fmt.Println("key id:", keyfile.KeyID(pub))
+		return nil
 	}
 	p, err := passphrase("키 파일 패스프레이즈")
 	if err != nil {

@@ -130,6 +130,18 @@ body   = kind(u16) | time(i64) | plen(u32) | payload | 0 패딩  ← PADMÉ 길�
 - 문서를 만든 사람은 그 문서의 R|W|X를 받는다(`system:owner`). 문서를 파기하면 그 문서를 대상으로 한 부여와 그 문서가 가진 부여가 모두 제거된다.
 - 사용자 한도(관리자 제외): 만든 문서 수(기본 1,000), 올린 첨부 총량(기본 2GiB). 넘으면 거부하고 감사 기록에 `quota`로 남긴다.
 
+## 키 파일 잠금 해제
+
+| 방식 | 키 파일 봉인 | 로그인에 필요한 것 | 만드는 곳 |
+|---|---|---|---|
+| 패스프레이즈 | PBKDF2-SHA512 100만 회 → AES-256-GCM (용도 `keyfile`) | `.mbkey` + 패스프레이즈 | `manakey.generate`, `manactl keygen` |
+| 잠금 파일 | 무작위 256비트 → HKDF → AES-256-GCM (용도 `keyfile/unlock-file/v1`) | `.mbkey` + `.mbunlock` | `manakey.generatePair`, `manactl keygen -pair` |
+
+- 방식은 키 파일 메타데이터 `unlock`(없으면 패스프레이즈, `"file"` 이면 잠금 파일)에 적히고 AAD 로 묶인다. 지워서 다른 방식으로 위장하면 열리지 않는다.
+- 잠금 파일(`-----BEGIN MANABOARD UNLOCK FILE-----`)에는 비밀과 짝 정보(서버·사용자·키 ID)가 있다. 짝 정보는 잘못 고른 파일을 알려 주는 용도이고, 실제 결속은 AAD 와 GCM 이 한다.
+- 서버 쪽 변화는 없다. 등록하는 것은 공개키 하나뿐이어서 잠금 파일은 키 개수(4개)에 들지 않는다.
+- 로그인 화면은 고른 키 파일의 `unlock` 을 읽어(`manakey.inspect`) 방법을 자동으로 맞춘다.
+
 ## 계정 흐름
 
 ```

@@ -6,15 +6,17 @@
 // JS API (전역 manakey):
 //
 //	manakey.generate(serverID, userID, passphrase) -> { keyFile, publicKey(base64), kid }
-//	manakey.inspect(keyFileText)                    -> { user, kid, server }
+//	manakey.generatePair(serverID, userID)          -> { keyFile, unlockFile, publicKey(base64), kid }
+//	manakey.inspect(keyFileText)                    -> { user, kid, server, unlock: "passphrase" | "file" }
 //	manakey.sign(keyFileText, passphrase, messageB64) -> signatureB64
+//	manakey.signPair(keyFileText, unlockFileText, messageB64) -> signatureB64
 //	manakey.verifyCheckpoint(checkpointJSON, serverPublicKeyB64) -> bool
 package main
 
 import (
 	"encoding/base64"
 	"encoding/json"
-	"strings"
+	"errors"
 	"syscall/js"
 
 	"manaboard/internal/auth"
@@ -28,6 +30,8 @@ func main() {
 	api.Set("generate", js.FuncOf(generate))
 	api.Set("inspect", js.FuncOf(inspect))
 	api.Set("sign", js.FuncOf(sign))
+	api.Set("generatePair", js.FuncOf(generatePair))
+	api.Set("signPair", js.FuncOf(signPair))
 	api.Set("verifyCheckpoint", js.FuncOf(verifyCheckpoint))
 	js.Global().Set("manakey", api)
 	select {}
@@ -54,25 +58,37 @@ func generate(_ js.Value, args []js.Value) any {
 	}
 }
 
+// generatePair 는 잠금 파일로 여는 키 파일과 그 잠금 파일을 만든다.
+func generatePair(_ js.Value, args []js.Value) any {
+	if len(args) != 2 {
+		return throw("generatePair(serverID, userID)")
+	}
+	kt, ut, pub, err := keyfile.CreatePair(args[0].String(), args[1].String())
+	if err != nil {
+		return throw("key generation failed")
+	}
+	return map[string]any{
+		"keyFile":    kt,
+		"unlockFile": ut,
+		"publicKey":  base64.StdEncoding.EncodeToString(pub.Bytes()),
+		"kid":        keyfile.KeyID(pub),
+	}
+}
+
 // inspect 는 키 파일의 평문 메타데이터만 읽는다(무결성은 sign 시 검증됨).
 func inspect(_ js.Value, args []js.Value) any {
 	if len(args) != 1 {
 		return throw("inspect(keyFile)")
 	}
-	text := strings.TrimSpace(args[0].String())
-	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
-	if len(lines) < 3 {
-		return throw("malformed key file")
-	}
-	raw, err := base64.StdEncoding.DecodeString(strings.Join(lines[1:len(lines)-1], ""))
+	m, err := keyfile.Inspect(args[0].String())
 	if err != nil {
 		return throw("malformed key file")
 	}
-	var env struct{ Meta keyfile.Meta }
-	if json.Unmarshal(raw, &env) != nil {
-		return throw("malformed key file")
+	unlock := "passphrase"
+	if m.Unlock == keyfile.UnlockFile {
+		unlock = "file"
 	}
-	return map[string]any{"user": env.Meta.UserID, "kid": env.Meta.KeyID, "server": env.Meta.ServerID}
+	return map[string]any{"user": m.UserID, "kid": m.KeyID, "server": m.ServerID, "unlock": unlock}
 }
 
 func sign(_ js.Value, args []js.Value) any {
@@ -85,7 +101,26 @@ func sign(_ js.Value, args []js.Value) any {
 	if err != nil {
 		return throw("cannot open key file")
 	}
-	msg, err := base64.StdEncoding.DecodeString(args[2].String())
+	return signWith(k, args[2].String())
+}
+
+// signPair 는 잠금 파일로 키 파일을 열어 서명한다. 잠금 파일의 비밀도 WASM 메모리 밖으로 나가지 않는다.
+func signPair(_ js.Value, args []js.Value) any {
+	if len(args) != 3 {
+		return throw("signPair(keyFile, unlockFile, messageB64)")
+	}
+	k, _, err := keyfile.OpenPair(args[0].String(), args[1].String())
+	if err != nil {
+		if errors.Is(err, keyfile.ErrUnlockMismatch) {
+			return throw("unlock file does not match this key file")
+		}
+		return throw("cannot open key file")
+	}
+	return signWith(k, args[2].String())
+}
+
+func signWith(k *hybridsig.PrivateKey, msgB64 string) any {
+	msg, err := base64.StdEncoding.DecodeString(msgB64)
 	if err != nil {
 		return throw("bad message")
 	}

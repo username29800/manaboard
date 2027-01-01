@@ -7,7 +7,13 @@
     <label>{{t "login.user"}} <input id="user" name="user" autocomplete="username" required pattern="[a-z0-9][a-z0-9_\-]{2,31}"></label>
     <label class="mb-drop">{{template "i" "upload"}}<span>{{t "login.keyfile"}} — {{t "login.pick"}}</span>
       <input id="keyfile" type="file" accept=".mbkey" required></label>
-    <label>{{t "login.passphrase"}} <input id="passphrase" type="password" autocomplete="current-password" required></label>
+    <fieldset class="mb-choices"><legend>{{t "login.method"}}</legend>
+      <label class="mb-choice"><input type="radio" name="login-method" value="passphrase" checked><span class="mb-tile-icon">{{template "i" "key"}}</span><strong>{{t "login.method.pass"}}</strong><span>{{t "login.method.pass.d"}}</span></label>
+      <label class="mb-choice"><input type="radio" name="login-method" value="file"><span class="mb-tile-icon">{{template "i" "files"}}</span><strong>{{t "login.method.file"}}</strong><span>{{t "login.method.file.d"}}</span></label>
+    </fieldset>
+    <label id="pass-field">{{t "login.passphrase"}} <input id="passphrase" type="password" autocomplete="current-password" required></label>
+    <label id="unlock-field" class="mb-drop mb-hidden">{{template "i" "upload"}}<span>{{t "login.unlockfile"}} — {{t "login.unlockpick"}}</span>
+      <input id="unlockfile" type="file" accept=".mbunlock"></label>
     <button type="submit" class="mb-btn-lg">{{template "i" "login"}}{{t "login.submit"}}</button>
   </form>
   <p id="status" role="status" aria-live="polite"></p>

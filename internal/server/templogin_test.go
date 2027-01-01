@@ -10,6 +10,7 @@ import (
 	"manaboard/internal/app"
 	"manaboard/internal/auth"
 	"manaboard/internal/crypto/hybridsig"
+	"manaboard/internal/crypto/keyfile"
 	"manaboard/internal/keyring"
 )
 
@@ -170,5 +171,31 @@ func TestReadOnlyMask(t *testing.T) {
 	}
 	if w := app.WhoOf(ro); !w.ReadOnly || w.User != "x" {
 		t.Fatal("WhoOf")
+	}
+}
+
+// TestPairKeyLogin 은 잠금 파일로 여는 키로 로그인하고, 잠금 파일이 키 개수에 들지 않는지 확인한다.
+func TestPairKeyLogin(t *testing.T) {
+	dir := t.TempDir()
+	kr, err := keyring.Create(filepath.Join(dir, "keyring.mbk"), []byte(pass))
+	must(t, err)
+	kr.Close()
+	e := startEnv(t, dir)
+	must(t, e.a.Accounts.Register("fay", "amber river lantern morning", ""))
+	must(t, e.a.Accounts.Approve("fay", "system:test"))
+
+	kt, ut, pub, err := keyfile.CreatePair(e.a.KR.ServerID, "fay")
+	must(t, err)
+	kid, err := e.a.Accounts.AddKey("fay", pub, "두 파일")
+	must(t, err)
+	k, _, err := keyfile.OpenPair(kt, ut)
+	must(t, err)
+	c := e.client()
+	c.keyLogin("fay", k, kid)
+	if st, body := c.get("/me"); st != 200 || !strings.Contains(body, `name="kg-method" value="file"`) {
+		t.Fatalf("my page: %d", st)
+	}
+	if info, _ := e.a.Accounts.Get("fay"); len(info.Keys) != 1 {
+		t.Fatalf("keys counted: %d", len(info.Keys))
 	}
 }

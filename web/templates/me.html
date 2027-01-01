@@ -66,12 +66,20 @@
   <h3>{{t "me.keys.new"}}</h3>
   <p class="mb-muted">{{t "me.keys.new.intro"}}</p>
   <form id="keygen-form" class="mb-form" data-server="{{.ServerID}}" data-user="{{.Account.ID}}">
+    <fieldset class="mb-choices"><legend>{{t "me.keys.method"}}</legend>
+      <label class="mb-choice"><input type="radio" name="kg-method" value="passphrase" checked><span class="mb-tile-icon">{{template "i" "key"}}</span><strong>{{t "me.keys.method.pass"}}</strong><span>{{t "me.keys.method.pass.d"}}</span></label>
+      <label class="mb-choice"><input type="radio" name="kg-method" value="file"><span class="mb-tile-icon">{{template "i" "files"}}</span><strong>{{t "me.keys.method.file"}}</strong><span>{{t "me.keys.method.file.d"}}</span></label>
+    </fieldset>
     <label>{{t "me.keys.label"}} <input id="kg-label" maxlength="64" required></label>
-    <label>{{t "me.keys.pass"}} <small>{{t "me.keys.pass.hint"}}</small> <input id="kg-pass" type="password" autocomplete="new-password" minlength="15" required></label>
-    <label>{{t "me.keys.pass2"}} <input id="kg-pass2" type="password" autocomplete="new-password" minlength="15" required></label>
+    <div id="kg-pass-fields" class="mb-form">
+      <label>{{t "me.keys.pass"}} <small>{{t "me.keys.pass.hint"}}</small> <input id="kg-pass" type="password" autocomplete="new-password" minlength="15" required></label>
+      <label>{{t "me.keys.pass2"}} <input id="kg-pass2" type="password" autocomplete="new-password" minlength="15" required></label>
+    </div>
+    <aside id="kg-file-note" class="mb-guide mb-hidden" role="note"><span class="mb-guide-orb">{{template "i" "bulb"}}</span><div><strong class="mb-guide-title">{{t "me.keys.file.note.title"}}</strong><p>{{t "me.keys.file.note.text"}}</p></div></aside>
     <button type="submit" class="mb-btn-lg">{{template "i" "spark"}}{{t "me.keys.submit"}}</button>
   </form>
   <p id="kg-status" role="status" aria-live="polite"></p>
+  <div id="kg-downloads" class="mb-actions mb-hidden"></div>
   {{end}}
 </section>
 
