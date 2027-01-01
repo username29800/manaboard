@@ -272,4 +272,20 @@ var en = map[string]string{
 	"admin.guide.title":     "About this admin page",
 	"admin.guide.text":      "Each section has its own permission, so you only see the sections you may read. Approve signups at the top and grant permissions in the table below. No one can grant more than they hold.",
 	"err.hint":              "Check the address, or go back home and start again.",
+
+	// 읽기 전용 임시 로그인
+	"temp.banner.title": "You're in a read-only temporary login.",
+	"temp.banner.text":  "Until %s you can view pages you're allowed to read, but you can't edit, post, watch or do admin tasks.",
+	"temp.end":          "End temporary login",
+	"me.sessions.temp":  "Temporary (read-only)",
+	"me.temp":           "Just need to read for a moment, without a key file?",
+	"me.temp.intro":     "A read-only temporary login for when you need to check pages on a device without your key file.",
+	"me.temp.can":       "You can view pages, sections and attachments you have read access to.",
+	"me.temp.cannot":    "Even if you normally have write or admin rights, editing, posting, uploading, watching and admin tasks are all blocked. Anything you can't read stays hidden.",
+	"me.temp.limit":     "It ends on its own after one hour and can't be extended. Starting it ends this My page login, and it's recorded in your inbox and the audit log.",
+	"me.temp.confirm":   "Start a read-only temporary login? This My page login will end.",
+	"me.temp.submit":    "Start read-only temporary login",
+	"flash.temp":        "Read-only temporary login started. You can read pages for one hour.",
+	"err.readonly":      "You can't do this in a read-only temporary login. Log in with your key file.",
+	"err.templogin":     "Temporary login is turned off on this server.",
 }

@@ -35,7 +35,7 @@
     <tbody>
     {{range .Sessions}}
       <tr><td>{{if .Agent}}{{.Agent}}{{else}}{{t "me.sessions.unknown"}}{{end}}{{if .Current}} <strong>{{t "me.sessions.current"}}</strong>{{end}}</td>
-        <td>{{if eq .Scope 2}}{{t "me.sessions.key"}}{{else if eq .Scope 1}}{{t "me.sessions.backup"}}{{else}}{{t "me.sessions.pending"}}{{end}}</td>
+        <td>{{if eq .Scope 2}}{{t "me.sessions.key"}}{{else if eq .Scope 1}}{{t "me.sessions.backup"}}{{else if eq .Scope 4}}{{t "me.sessions.temp"}}{{else}}{{t "me.sessions.pending"}}{{end}}</td>
         <td>{{.Net}}</td><td>{{fmtTime .Created}}</td><td>{{fmtTime .LastSeen}}</td>
         <td>{{if not .Current}}<form method="post" action="/me/sessions" class="mb-inline"><input type="hidden" name="handle" value="{{.Handle}}"><button type="submit">{{t "me.sessions.logout"}}</button></form>{{end}}</td></tr>
     {{end}}
@@ -74,6 +74,21 @@
   <p id="kg-status" role="status" aria-live="polite"></p>
   {{end}}
 </section>
+
+{{if .TempLogin}}
+<section class="mb-panel mb-temp" aria-labelledby="temp-h">
+  <h2 id="temp-h">{{template "i" "eye"}}{{t "me.temp"}}</h2>
+  <p>{{t "me.temp.intro"}}</p>
+  <ul class="mb-checklist">
+    <li>{{template "i" "check"}}{{t "me.temp.can"}}</li>
+    <li class="mb-no">{{template "i" "info"}}{{t "me.temp.cannot"}}</li>
+    <li class="mb-no">{{template "i" "info"}}{{t "me.temp.limit"}}</li>
+  </ul>
+  <form method="post" action="/me/temp-login" class="mb-form mb-confirm" data-confirm="{{t "me.temp.confirm"}}">
+    <button type="submit" class="mb-ghost">{{template "i" "eye"}}{{t "me.temp.submit"}}</button>
+  </form>
+</section>
+{{end}}
 
 <section class="mb-panel" aria-labelledby="wa">
   <h2 id="wa">{{template "i" "shield"}}{{t "me.wa"}}</h2>
@@ -127,7 +142,7 @@
 <h1 class="mb-section-title">{{template "i" "bell"}}{{t "inbox.title"}}</h1>
 {{with .Data}}
 {{if .Items}}
-<form method="post" action="/inbox/read" class="mb-inline"><button type="submit">{{template "i" "check"}}{{t "inbox.readall"}}</button></form>
+{{if not $.ReadOnly}}<form method="post" action="/inbox/read" class="mb-inline"><button type="submit">{{template "i" "check"}}{{t "inbox.readall"}}</button></form>{{end}}
 <ul class="mb-inbox">
   {{range .Items}}
   <li><time>{{fmtTime .At}}</time> {{if .Href}}<a href="{{.Href}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{if .By}} <small>· {{.By}}</small>{{end}}</li>

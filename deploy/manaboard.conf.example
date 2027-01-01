@@ -24,6 +24,9 @@ backup-keep     = 14
 signup          = invite
 max-pending     = 50
 
+# 백업 비밀번호 세션의 읽기 전용 임시 로그인(1시간). 기밀 문서를 다루면 끈다.
+temp-login      = true
+
 # 사용자별 한도(관리자 제외, -1 = 제한 없음)
 quota-docs       = 1000
 quota-file-bytes = 2147483648

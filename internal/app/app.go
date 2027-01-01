@@ -54,6 +54,8 @@ type Config struct {
 	MaxPending int
 	// SingleAdminRecovery 는 복구 요청자와 승인자가 같은 관리자여도 허용한다(관리자 1명 설치용, 비권장).
 	SingleAdminRecovery bool
+	// NoTempLogin 은 백업 비밀번호 세션의 읽기 전용 임시 로그인을 끈다.
+	NoTempLogin bool
 	// 사용자별 한도(관리자는 제외). 0 이면 기본값, 음수면 제한 없음.
 	QuotaDocs      int   // 만들 수 있는 문서 수 (기본 1000)
 	QuotaFileBytes int64 // 올린 첨부 총량 (기본 2GiB)

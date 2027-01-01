@@ -127,6 +127,24 @@ button[aria-pressed="true"] { background: var(--mint); color: var(--ink-light); 
 .mb-inline { display: inline; }
 .mb-count { display: inline-block; min-width: 1.5em; padding: 0 .4em; border-radius: 999px; background: var(--mint); color: var(--ink-light); font-size: .78em; font-weight: 800; text-align: center; line-height: 1.5; }
 
+.mb-nav-user { display: inline-flex; align-items: center; gap: .4em; padding: .4rem .8rem; border-radius: 999px; color: var(--ink-light); background: var(--mint); font-weight: 700; font-size: .92rem; }
+
+/* ── 읽기 전용 임시 로그인 띠: 민트 바탕 + 눈 구슬 ── */
+.mb-ro {
+  display: flex; gap: .8rem; align-items: center; flex-wrap: wrap; max-width: 68rem; margin: 1rem auto 0; padding: .7rem 1.1rem;
+  background: var(--mint-soft); border: 1.5px solid var(--mint-d); border-left: 6px solid var(--mint-d); border-radius: var(--r);
+}
+.mb-ro p { flex: 1; min-width: 14rem; margin: 0; }
+.mb-ro .mb-guide-orb { width: 2.2rem; height: 2.2rem; }
+@media (max-width: 68.5rem) { .mb-ro { margin: 1rem .75rem 0; } }
+
+/* 할 수 있는 것 / 없는 것 목록 */
+.mb-checklist { list-style: none; padding: 0; margin: .6rem 0 .2rem; display: grid; gap: .35rem; }
+.mb-checklist li { display: flex; gap: .5rem; align-items: flex-start; }
+.mb-checklist .mb-i { margin-top: .2rem; color: var(--ok); }
+.mb-checklist .mb-no .mb-i { color: var(--alt); }
+@media (prefers-color-scheme: dark) { .mb-checklist .mb-no .mb-i { color: var(--mint); } }
+
 /* ── 바닥: 풀밭 ── */
 .mb-foot {
   position: relative; margin-top: 3rem; padding: 1.6rem 1.25rem 1.2rem; color: #0b3320; font-size: .88rem;

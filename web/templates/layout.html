@@ -16,20 +16,20 @@
 {{template "icons"}}
 <header class="mb-top">
   <a href="/" class="mb-brand"><img class="mb-logo" src="/static/img/mana.svg" alt="" width="36" height="36"><span>manaboard<small>{{t "site.tagline"}}</small></span></a>
-  {{- if .Full}}
+  {{- if .Browse}}
   <form action="/search" method="get" class="mb-search" role="search">
     {{template "i" "search"}}
     <input name="q" type="search" placeholder="{{t "nav.search"}}" aria-label="{{t "nav.search"}}" value="{{.Query}}">
   </form>
   {{- end}}
   <nav class="mb-nav" aria-label="{{t "nav.main"}}">
-    {{- if .Full}}
+    {{- if .Browse}}
     {{if .CanCreate}}<a href="/new" class="mb-cta"{{if eq .Path "/new"}} aria-current="page"{{end}}>{{template "i" "plus"}}<span class="mb-label">{{t "nav.new"}}</span></a>{{end}}
     {{if .CanAdmin}}<a href="/w/system:acl">{{template "i" "shield"}}<span class="mb-label">{{t "nav.admin"}}</span></a>{{end}}
     <a href="/inbox"{{if eq .Path "/inbox"}} aria-current="page"{{end}}>{{template "i" "bell"}}<span class="mb-label">{{t "nav.inbox"}}</span>{{if .Unread}} <span class="mb-count" aria-label="{{t "nav.unread" .Unread}}">{{.Unread}}</span>{{end}}</a>
     {{- end}}
     {{- if .User}}
-    <a href="/me"{{if eq .Path "/me"}} aria-current="page"{{end}} title="{{t "nav.me"}}">{{template "i" "user"}}<span class="mb-label">{{.User}}</span></a>
+    {{if .ReadOnly}}<span class="mb-nav-user">{{template "i" "eye"}}<span class="mb-label">{{.User}}</span></span>{{else}}<a href="/me"{{if eq .Path "/me"}} aria-current="page"{{end}} title="{{t "nav.me"}}">{{template "i" "user"}}<span class="mb-label">{{.User}}</span></a>{{end}}
     <form method="post" action="/logout" class="mb-inline"><button type="submit">{{template "i" "logout"}}<span class="mb-label">{{t "nav.logout"}}</span></button></form>
     {{- else}}
     <a href="/login"{{if eq .Path "/login"}} aria-current="page"{{end}}>{{template "i" "login"}}<span class="mb-label">{{t "nav.login"}}</span></a>
@@ -37,6 +37,13 @@
     {{- end}}
   </nav>
 </header>
+{{- if .ReadOnly}}
+<div class="mb-ro" role="note">
+  <span class="mb-guide-orb">{{template "i" "eye"}}</span>
+  <p><strong>{{t "temp.banner.title"}}</strong> {{t "temp.banner.text" (fmtTime .Until)}}</p>
+  <form method="post" action="/logout" class="mb-inline"><button type="submit">{{template "i" "logout"}}{{t "temp.end"}}</button></form>
+</div>
+{{- end}}
 <main id="main" tabindex="-1">
   {{- if .Flash}}<p class="mb-flash" role="status">{{template "i" "check"}}<span>{{.Flash}}</span></p>{{end}}
   {{- if .Error}}<p class="mb-error" role="alert">{{template "i" "info"}}<span>{{.Error}}</span></p>{{end}}

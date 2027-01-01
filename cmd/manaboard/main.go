@@ -62,6 +62,7 @@ func run() error {
 	configFile := flag.String("config", "", "설정 파일 (이름 = 값 줄. 명령줄에 준 값이 우선)")
 	signup := flag.String("signup", "open", "가입 방식: open | invite | closed")
 	maxPending := flag.Int("max-pending", 50, "승인 대기 가입 신청 상한 (-1 = 제한 없음)")
+	tempLogin := flag.Bool("temp-login", true, "백업 비밀번호로 로그인한 마이페이지에서 읽기 전용 임시 로그인(1시간)을 허용")
 	singleAdminRecovery := flag.Bool("single-admin-recovery", false, "계정 복구를 관리자 한 명이 요청·승인하도록 허용 (비권장)")
 	var proxies listFlag
 	flag.Var(&proxies, "trusted-proxy", "X-Forwarded-For 를 믿을 리버스 프록시 주소 대역 (CIDR, 여러 번 지정 가능)")
@@ -102,7 +103,7 @@ func run() error {
 	}
 	a, err := app.Open(app.Config{DataDir: *data, CheckpointDirs: cpDirs, Origin: *origin, Admins: admins, Logger: logger, DevLoopbackHTTP: *devHTTP,
 		BackupDir: *backupDir, BackupEvery: *backupEvery, BackupKeep: *backupKeep,
-		SignupMode: *signup, MaxPending: *maxPending, SingleAdminRecovery: *singleAdminRecovery,
+		SignupMode: *signup, MaxPending: *maxPending, SingleAdminRecovery: *singleAdminRecovery, NoTempLogin: !*tempLogin,
 		QuotaDocs: *quotaDocs, QuotaFileBytes: *quotaFiles}, p)
 	clear(p)
 	if err != nil {

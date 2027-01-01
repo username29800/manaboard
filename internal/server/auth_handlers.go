@@ -239,6 +239,7 @@ type meView struct {
 	ServerID  string
 	Sessions  []auth.SessionInfo
 	Usage     app.Usage
+	TempLogin bool // 임시 로그인 버튼을 보일지(백업 비밀번호 세션이고 운영자가 켜 둠)
 }
 
 func (s *Server) mePage(w http.ResponseWriter, r *http.Request, rc reqCtx) {
@@ -253,7 +254,19 @@ func (s *Server) mePage(w http.ResponseWriter, r *http.Request, rc reqCtx) {
 	}
 	s.render(w, r, 200, "me", view{Title: tr(r, "me.title"), Scripts: []string{"wasm_exec.js"},
 		Data: meView{Account: acct, ScopeName: scope, Full: rc.sess.Scope == auth.ScopeFull, MaxKeys: auth.MaxKeysPerAccount, ServerID: s.a.KR.ServerID,
-			Sessions: s.a.MySessions(rc.sess, rc.token), Usage: s.a.MyUsage(rc.sess.UserID)}})
+			Sessions: s.a.MySessions(rc.sess, rc.token), Usage: s.a.MyUsage(rc.sess.UserID),
+			TempLogin: rc.sess.Scope == auth.ScopeEnrollment && s.a.TempLoginEnabled()}})
+}
+
+// meTempLogin 은 백업 비밀번호 세션을 읽기 전용 임시 세션으로 바꾼다.
+func (s *Server) meTempLogin(w http.ResponseWriter, r *http.Request, rc reqCtx) {
+	tok, err := s.a.StartTempLogin(rc.c, rc.token, rc.sess)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	setSession(w, tok)
+	redirect(w, r, "/", "temp")
 }
 
 func (s *Server) mePassword(w http.ResponseWriter, r *http.Request, rc reqCtx) {

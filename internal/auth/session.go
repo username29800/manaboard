@@ -22,6 +22,9 @@ const (
 	ScopeFull
 	// ScopePending2FA: 1차 인증은 끝났고 WebAuthn 2차 인증을 기다리는 상태. Next 가 통과 후 범위.
 	ScopePending2FA
+	// ScopeReadOnly: 백업 비밀번호 세션에서 시작한 임시 로그인. 읽기만 허용(실제 권한이 더 커도).
+	// 수명은 TempTimeout 으로 짧고, 늘어나지 않는다.
+	ScopeReadOnly
 )
 
 // PendingTimeout 은 2차 인증 대기 세션 수명.
@@ -32,6 +35,7 @@ var (
 	IdleTimeout       = 30 * time.Minute
 	AbsoluteTimeout   = 12 * time.Hour
 	EnrollmentTimeout = 10 * time.Minute
+	TempTimeout       = time.Hour
 )
 
 // Session 은 서버 측 세션 상태. 토큰 원문은 저장하지 않는다.
@@ -165,6 +169,19 @@ func (s *SessionStore) RevokeOthers(userID, current string) int {
 	return n
 }
 
+// ExpiresAt 은 세션이 늦어도 끝나는 시각(유휴 시간은 빼고 절대 수명만).
+func ExpiresAt(ss Session) time.Time {
+	switch ss.Scope {
+	case ScopeEnrollment:
+		return ss.Created.Add(EnrollmentTimeout)
+	case ScopePending2FA:
+		return ss.Created.Add(PendingTimeout)
+	case ScopeReadOnly:
+		return ss.Created.Add(TempTimeout)
+	}
+	return ss.Created.Add(AbsoluteTimeout)
+}
+
 // CountActive 는 살아 있는 세션 수와 그중 키 파일(Full) 세션 수(모니터링용).
 func (s *SessionStore) CountActive() (all, full int) {
 	now := s.now()
@@ -209,6 +226,8 @@ func (s *SessionStore) expired(ss *Session, now time.Time) bool {
 		limit = EnrollmentTimeout
 	case ScopePending2FA:
 		limit = PendingTimeout
+	case ScopeReadOnly:
+		limit = TempTimeout
 	}
 	return now.Sub(ss.LastSeen) > IdleTimeout || now.Sub(ss.Created) > limit
 }

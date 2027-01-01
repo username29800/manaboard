@@ -134,6 +134,9 @@ body   = kind(u16) | time(i64) | plen(u32) | payload | 0 패딩  ← PADMÉ 길�
 가입 신청 ──► Pending ──(ACL 문서 "신규 계정" 단락 W: 승인/거절)──► Active
 Active ── 백업 비밀번호 ──► [WebAuthn 등록 시 2차 인증] ──► Enrollment 세션(10분, /me 전용)
         └ 키 파일 서명 ──► [WebAuthn 등록 시 2차 인증] ──► Full 세션(12시간, 유휴 30분)
+Enrollment ── /me 의 "읽기 전용으로 임시 로그인"(-temp-login, 기본 켜짐) ──► ReadOnly 세션(1시간 고정, 새 토큰)
+  ReadOnly: 실효 권한을 r·x 로 가린다. GET 읽기 경로(/, /search, /w/…, /files, /u/…, /inbox)만, 편집 화면·쓰기·관리·/me 불가,
+            휴지통 문서 숨김. 판단은 app.SessionMay(라우팅)·app.Permits·*As 함수(ViewDocAs 등). 시작 시 감사 login.temp + 본인 알림
 /me: 키 생성(브라우저 WASM)·등록(≤4)·폐기(세션 즉시 폐기), 비밀번호 변경(현재 비밀번호 확인, 다른 세션 폐기),
      WebAuthn 등록·삭제(Full 세션만), 로그인한 기기 목록·개별/전체 로그아웃, 계정 삭제(Full + 비밀번호 재확인, 데이터 키 파기)
 

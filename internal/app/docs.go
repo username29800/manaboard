@@ -411,6 +411,9 @@ func (a *App) History(viewer, id string) ([]doc.Revision, error) {
 	if !a.can(viewer, acl.Object{Doc: id}, acl.Read) {
 		return nil, ErrDenied
 	}
+	if a.trashedFor(viewer, id) {
+		return nil, doc.ErrNotFound
+	}
 	return a.Docs.History(id)
 }
 
@@ -549,6 +552,9 @@ func (a *App) GetFile(c Client, actor, id, name, tag string) ([]byte, doc.FileVe
 	if !a.can(actor, acl.Object{Doc: id}, acl.Read) {
 		return nil, doc.FileVersion{}, ErrDenied
 	}
+	if a.trashedFor(actor, id) {
+		return nil, doc.FileVersion{}, doc.ErrNotFound
+	}
 	b, fv, err := a.Docs.GetFile(id, name, tag)
 	a.audit(audit.Entry{Actor: actor, Action: "file.get", Target: id + "/" + name, Detail: tag, Result: result(err), Net: c.net()})
 	return b, fv, err
@@ -612,6 +618,12 @@ func (a *App) CanCreate(viewer string) bool { return a.can(viewer, CreateObject,
 // CanAdmin 은 ACL 시스템 문서를 열 수 있는지.
 func (a *App) CanAdmin(viewer string) bool {
 	return a.can(viewer, acl.Object{Doc: acl.SystemACLDoc}, acl.Read)
+}
+
+// trashedFor 는 휴지통의 문서를 되살릴 수 없는(W 없는) 열람자에게 숨길지.
+func (a *App) trashedFor(viewer, id string) bool {
+	info, ok := a.Docs.Get(id)
+	return ok && info.Trashed != nil && !a.can(viewer, acl.Object{Doc: id}, acl.Write)
 }
 
 // CanSee 는 객체 권한 조회(템플릿용).

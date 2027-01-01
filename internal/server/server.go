@@ -182,26 +182,27 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /me/webauthn/remove", s.me(s.meRemoveWA))
 	mux.HandleFunc("POST /me/delete", s.me(s.meDelete))
 	mux.HandleFunc("POST /me/sessions", s.me(s.meSessions))
+	mux.HandleFunc("POST /me/temp-login", s.me(s.meTempLogin))
 	mux.HandleFunc("POST /api/me/keys", s.me(s.apiAddKey))
 	mux.HandleFunc("GET /api/me/webauthn", s.me(s.apiWARegisterBegin))
 	mux.HandleFunc("POST /api/me/webauthn", s.me(s.apiWARegisterFinish))
 
 	// 서비스 (키 파일 세션만)
-	mux.HandleFunc("GET /{$}", s.full(s.home))
-	mux.HandleFunc("GET /search", s.full(s.search))
+	mux.HandleFunc("GET /{$}", s.read(s.home))
+	mux.HandleFunc("GET /search", s.read(s.search))
 	mux.HandleFunc("GET /new", s.full(s.newPage))
 	mux.HandleFunc("POST /new", s.full(s.create))
-	mux.HandleFunc("GET /w/{id...}", s.full(s.docGet))
+	mux.HandleFunc("GET /w/{id...}", s.read(s.docGet))
 	mux.HandleFunc("POST /w/{id...}", s.full(s.docPost))
-	mux.HandleFunc("GET /files", s.full(s.fileGet))
-	mux.HandleFunc("GET /u/{id}", s.full(s.userPage))
+	mux.HandleFunc("GET /files", s.read(s.fileGet))
+	mux.HandleFunc("GET /u/{id}", s.read(s.userPage))
 	mux.HandleFunc("POST /api/preview", s.full(s.apiPreview))
 	mux.HandleFunc("POST /admin/account", s.full(s.adminAccount))
 	mux.HandleFunc("POST /admin/grant", s.full(s.adminGrant))
 	mux.HandleFunc("POST /admin/tag", s.full(s.adminTag))
 	mux.HandleFunc("POST /admin/recovery", s.full(s.adminRecovery))
 	mux.HandleFunc("POST /admin/invite", s.full(s.adminInvite))
-	mux.HandleFunc("GET /inbox", s.full(s.inboxPage))
+	mux.HandleFunc("GET /inbox", s.read(s.inboxPage))
 	mux.HandleFunc("POST /inbox/read", s.full(s.inboxRead))
 
 	var h http.Handler = mux
@@ -251,10 +252,20 @@ func clearSession(w http.ResponseWriter) {
 type handler func(http.ResponseWriter, *http.Request, reqCtx)
 
 // full 은 키 파일(Full) 세션을 요구한다. 없으면 로그인 화면으로.
-func (s *Server) full(h handler) http.HandlerFunc {
+func (s *Server) full(h handler) http.HandlerFunc { return s.scoped(true, h) }
+
+// read 는 읽기 요청: 키 파일 세션과 읽기 전용 임시 세션을 받는다.
+func (s *Server) read(h handler) http.HandlerFunc { return s.scoped(false, h) }
+
+// scoped 는 세션 범위가 요청 종류(write)를 허용하는지 app.SessionMay 로 묻고 나서 h 를 부른다.
+func (s *Server) scoped(write bool, h handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		tok, ss, ok := s.session(r)
-		if !ok || ss.Scope != auth.ScopeFull {
+		if !ok || !app.SessionMay(ss, write) {
+			if ok && ss.Scope == auth.ScopeReadOnly {
+				s.fail(w, r, app.ErrReadOnly)
+				return
+			}
 			if ok && ss.Scope == auth.ScopePending2FA {
 				http.Redirect(w, r, "/2fa", http.StatusSeeOther)
 				return
@@ -279,6 +290,10 @@ func (s *Server) me(h handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		tok, ss, ok := s.session(r)
 		if !ok || (ss.Scope != auth.ScopeFull && ss.Scope != auth.ScopeEnrollment) {
+			if ok && ss.Scope == auth.ScopeReadOnly && r.Method == http.MethodGet {
+				http.Redirect(w, r, "/", http.StatusSeeOther) // 임시 세션은 마이페이지를 쓰지 않는다
+				return
+			}
 			if strings.HasPrefix(r.URL.Path, "/api/") || r.Method != http.MethodGet {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
@@ -298,6 +313,9 @@ type view struct {
 	Scripts   []string
 	User      string
 	Full      bool
+	ReadOnly  bool      // 읽기 전용 임시 로그인
+	Browse    bool      // 문서를 볼 수 있는 세션(Full 또는 ReadOnly)
+	Until     time.Time // 임시 로그인이 끝나는 시각
 	CanCreate bool
 	CanAdmin  bool
 	Unread    int
@@ -317,16 +335,22 @@ type view struct {
 var flashes = map[string]bool{"signup": true, "saved": true, "posted": true, "uploaded": true, "rebased": true, "requested": true,
 	"password": true, "revoked": true, "key-added": true, "wa-added": true, "wa-removed": true, "done": true, "purged": true,
 	"recovered": true, "watching": true, "unwatched": true, "sessions": true, "reverted": true, "renamed": true, "trashed": true,
-	"restored": true, "requested-recovery": true}
+	"restored": true, "requested-recovery": true, "temp": true}
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name string, v view) {
 	if _, ss, ok := s.session(r); ok && ss.Scope != auth.ScopePending2FA {
 		v.User = ss.UserID
 		v.Full = ss.Scope == auth.ScopeFull
-		if v.Full {
-			v.CanCreate = s.a.CanCreate(ss.UserID)
+		v.ReadOnly = ss.Scope == auth.ScopeReadOnly
+		v.Browse = app.SessionMay(ss, false)
+		if v.Browse {
+			who := app.WhoOf(ss)
+			v.CanCreate = s.a.CanCreateAs(who)
 			v.CanAdmin = s.a.CanAdmin(ss.UserID)
 			v.Unread = s.a.Notify.Unread(ss.UserID)
+		}
+		if v.ReadOnly {
+			v.Until = auth.ExpiresAt(ss)
 		}
 	}
 	lang := i18n.FromRequest(r)
@@ -373,6 +397,10 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		status, key = http.StatusConflict, "err.trashed"
 	case errors.Is(err, app.ErrQuota):
 		status, key = http.StatusInsufficientStorage, "err.quota"
+	case errors.Is(err, app.ErrReadOnly):
+		status, key = http.StatusForbidden, "err.readonly"
+	case errors.Is(err, app.ErrTempLoginOff):
+		status, key = http.StatusForbidden, "err.templogin"
 	default:
 		var userErr bool
 		for _, e := range []error{app.ErrBadRequest, doc.ErrExists, doc.ErrDocID, doc.ErrFileName, doc.ErrTooLarge, doc.ErrWrongType,

@@ -34,7 +34,7 @@
 <nav class="mb-actions" aria-label="문서 작업">
   {{if .CanEdit}}<a class="mb-primary" href="{{dochref .Info.ID}}?action=edit">{{template "i" "edit"}}{{if .Info.Type.IsThread}}헤드 편집{{else}}편집{{end}}</a>{{end}}
   <a href="{{dochref .Info.ID}}?action=history">{{template "i" "history"}}역사 (r{{.Info.Rev}})</a>
-  <form method="post" action="{{dochref .Info.ID}}?action={{if .Watching}}unwatch{{else}}watch{{end}}" class="mb-inline"><button type="submit" aria-pressed="{{if .Watching}}true{{else}}false{{end}}">{{template "i" "eye"}}{{if .Watching}}주시 중{{else}}주시{{end}}</button></form>
+  {{if not $.ReadOnly}}<form method="post" action="{{dochref .Info.ID}}?action={{if .Watching}}unwatch{{else}}watch{{end}}" class="mb-inline"><button type="submit" aria-pressed="{{if .Watching}}true{{else}}false{{end}}">{{template "i" "eye"}}{{if .Watching}}주시 중{{else}}주시{{end}}</button></form>{{end}}
   {{if .Sub}}<a href="{{dochref .Info.ID}}">{{template "i" "back"}}원본 스레드로</a>{{end}}
   {{if .Info.Rev}}{{if gt .Info.Rev 1}}<a href="{{dochref .Info.ID}}?action=diff">{{template "i" "diff"}}마지막 변경 보기</a>{{end}}{{end}}
   {{if and .CanManage (not .Info.Trashed) (not .Info.Type.IsCategory)}}
@@ -240,7 +240,7 @@
   <li><form class="mb-tile mb-tile-mint mb-tile-form" action="/search" method="get" role="search"><span class="mb-tile-icon">{{template "i" "search"}}</span><label for="home-q"><strong>{{t "home.tile.search"}}</strong></label><span>{{t "home.tile.search.d"}}</span>
     <span class="mb-tile-field"><input id="home-q" name="q" type="search" required><button type="submit">{{template "i" "arrow"}}<span class="mb-sr">{{t "home.tile.search"}}</span></button></span></form></li>
   <li><a class="mb-tile" href="/inbox"><span class="mb-tile-icon">{{template "i" "bell"}}</span><strong>{{t "home.tile.inbox"}}{{if .Unread}} <span class="mb-count">{{.Unread}}</span>{{end}}</strong><span>{{t "home.tile.inbox.d"}}</span></a></li>
-  <li><a class="mb-tile mb-tile-grass" href="/me"><span class="mb-tile-icon">{{template "i" "user"}}</span><strong>{{t "home.tile.me"}}</strong><span>{{t "home.tile.me.d"}}</span></a></li>
+  {{if not .ReadOnly}}<li><a class="mb-tile mb-tile-grass" href="/me"><span class="mb-tile-icon">{{template "i" "user"}}</span><strong>{{t "home.tile.me"}}</strong><span>{{t "home.tile.me.d"}}</span></a></li>{{end}}
   <li><a class="mb-tile mb-tile-mint" href="/w/도움말:문법"><span class="mb-tile-icon">{{template "i" "book"}}</span><strong>{{t "home.tile.help"}}</strong><span>{{t "home.tile.help.d"}}</span></a></li>
   {{if .CanAdmin}}<li><a class="mb-tile mb-tile-alt" href="/w/system:acl"><span class="mb-tile-icon">{{template "i" "shield"}}</span><strong>{{t "home.tile.admin"}}</strong><span>{{t "home.tile.admin.d"}}</span></a></li>{{end}}
 </ul>

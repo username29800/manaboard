@@ -130,8 +130,13 @@ func (s *Server) docGet(w http.ResponseWriter, r *http.Request, rc reqCtx) {
 	id := r.PathValue("id")
 	q := r.URL.Query()
 	user := rc.sess.UserID
+	who := app.WhoOf(rc.sess)
 	switch q.Get("action") {
 	case "edit":
+		if !app.SessionMay(rc.sess, true) {
+			s.fail(w, r, app.ErrReadOnly)
+			return
+		}
 		src, rev, err := s.a.Source(user, id)
 		if err != nil {
 			s.fail(w, r, err)
@@ -146,18 +151,18 @@ func (s *Server) docGet(w http.ResponseWriter, r *http.Request, rc reqCtx) {
 			Data: editView{ID: id, BaseRev: rev.Rev, Meta: rev.Meta, ShowTOC: toc, Content: src}})
 		return
 	case "history":
-		revs, err := s.a.History(user, id)
+		revs, err := s.a.HistoryAs(who, id)
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
 		s.render(w, r, 200, "history", view{Title: "역사: " + id, Data: historyView{ID: id, Revs: revs,
-			CanRevert: s.a.CanSee(user, acl.Object{Doc: id}, acl.Write)}})
+			CanRevert: s.a.Permits(who, acl.Object{Doc: id}, acl.Write)}})
 		return
 	case "diff":
 		from, _ := strconv.Atoi(q.Get("from"))
 		to, _ := strconv.Atoi(q.Get("to"))
-		d, err := s.a.Diff(rc.c, user, id, from, to)
+		d, err := s.a.DiffAs(rc.c, who, id, from, to)
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -166,7 +171,7 @@ func (s *Server) docGet(w http.ResponseWriter, r *http.Request, rc reqCtx) {
 		return
 	}
 	rev, _ := strconv.Atoi(q.Get("rev"))
-	p, err := s.a.ViewDoc(rc.c, user, id, rev, q.Get("sub"))
+	p, err := s.a.ViewDocAs(rc.c, who, id, rev, q.Get("sub"))
 	if errors.Is(err, doc.ErrNotFound) {
 		if to, ok := s.a.ResolveRedirect(user, id); ok {
 			http.Redirect(w, r, app.DocHref(to)+"?from="+url.QueryEscape(id), http.StatusSeeOther)
@@ -309,7 +314,7 @@ var inlineTypes = map[string]bool{"image/png": true, "image/jpeg": true, "image/
 
 func (s *Server) fileGet(w http.ResponseWriter, r *http.Request, rc reqCtx) {
 	q := r.URL.Query()
-	data, fv, err := s.a.GetFile(rc.c, rc.sess.UserID, q.Get("d"), q.Get("n"), q.Get("t"))
+	data, fv, err := s.a.GetFileAs(rc.c, app.WhoOf(rc.sess), q.Get("d"), q.Get("n"), q.Get("t"))
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -331,7 +336,7 @@ func (s *Server) fileGet(w http.ResponseWriter, r *http.Request, rc reqCtx) {
 
 func (s *Server) userPage(w http.ResponseWriter, r *http.Request, rc reqCtx) {
 	id := r.PathValue("id")
-	if !s.a.CanSee(rc.sess.UserID, app.UserObject(id), acl.Read) && id != rc.sess.UserID {
+	if !s.a.Permits(app.WhoOf(rc.sess), app.UserObject(id), acl.Read) && id != rc.sess.UserID {
 		s.fail(w, r, app.ErrDenied)
 		return
 	}
@@ -412,8 +417,9 @@ func containsFold(s, q string) bool {
 
 func (s *Server) adminView(rc reqCtx, q url.Values) *adminView {
 	u := rc.sess.UserID
+	who := app.WhoOf(rc.sess)
 	sec := func(id string) (bool, bool) {
-		return s.a.CanSee(u, app.Sec(id), acl.Read), s.a.CanSee(u, app.Sec(id), acl.Write)
+		return s.a.Permits(who, app.Sec(id), acl.Read), s.a.Permits(who, app.Sec(id), acl.Write)
 	}
 	v := &adminView{Admins: s.a.Policy.Admins(), AuditActor: q.Get("actor"), AuditAction: q.Get("action"),
 		SignupMode: s.a.Cfg.SignupMode, OpenInvites: s.a.Accounts.OpenInvites(),
@@ -431,7 +437,7 @@ func (s *Server) adminView(rc reqCtx, q url.Values) *adminView {
 		v.Documents.Items, v.DocsMore = filterCap(s.a.Docs.List(), func(x doc.Info) bool {
 			return containsFold(x.ID, v.DocQ) || containsFold(x.Meta.Title, v.DocQ) || containsFold(x.Creator, v.DocQ)
 		})
-		v.Trash = s.a.Trashed(u)
+		v.Trash = s.a.TrashedAs(who)
 	}
 	if v.Grants.Visible, v.Grants.Writable = sec(app.SecGrants); v.Grants.Visible {
 		all, _ := s.a.Grants(u)
