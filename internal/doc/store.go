@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -49,6 +50,7 @@ const (
 	MaxContent  = 2 << 20  // 본문·글 2MiB
 	MaxFileSize = 64 << 20 // 첨부 64MiB
 	MaxFiles    = 1000
+	MaxPinned   = 10 // 게시판 하나에 고정할 수 있는 글 수
 )
 
 var (
@@ -740,6 +742,13 @@ func cleanMeta(m Meta, id string) Meta {
 	if m.Intro = strings.TrimSpace(m.Intro); m.Intro != "" && (ValidDocID(m.Intro) != nil || m.Intro == id) {
 		m.Intro = ""
 	}
+	var pinned []string
+	for _, p := range m.Pinned {
+		if p = strings.TrimSpace(p); p != "" && p != id && ValidDocID(p) == nil && !slices.Contains(pinned, p) && len(pinned) < MaxPinned {
+			pinned = append(pinned, p)
+		}
+	}
+	m.Pinned = pinned
 	return m
 }
 

@@ -378,4 +378,13 @@ var en = map[string]string{
 	"intro.submit":      "Set",
 	"flash.intro":       "Intro page updated.",
 	"err.intro":         "Only a wiki page (type 1) you can read can be used as an intro.",
+
+	// Pinned board posts
+	"board.pinned":   "Pinned post",
+	"board.pin":      "Pin",
+	"board.unpin":    "Unpin",
+	"board.col.pin":  "Pin",
+	"flash.pinned":   "Post pinned to the top of the board.",
+	"flash.unpinned": "Post unpinned.",
+	"err.pinlimit":   "A board can have at most 10 pinned posts.",
 }

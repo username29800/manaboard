@@ -387,4 +387,13 @@ var ko = map[string]string{
 	"intro.submit":      "정하기",
 	"flash.intro":       "소개 문서를 정했습니다.",
 	"err.intro":         "소개로는 읽을 수 있는 위키 문서(type 1)만 고를 수 있습니다.",
+
+	// 게시판 글 고정
+	"board.pinned":   "고정된 글",
+	"board.pin":      "고정",
+	"board.unpin":    "고정 해제",
+	"board.col.pin":  "고정",
+	"flash.pinned":   "글을 게시판 맨 위에 고정했습니다.",
+	"flash.unpinned": "글 고정을 해제했습니다.",
+	"err.pinlimit":   "한 게시판에는 글을 10개까지만 고정할 수 있습니다.",
 }

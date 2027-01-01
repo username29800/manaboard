@@ -233,6 +233,13 @@ func (s *Server) docPost(w http.ResponseWriter, r *http.Request, rc reqCtx) {
 		s.boardWrite(w, r, rc, id)
 	case "intro":
 		s.setIntro(w, r, rc, id)
+	case "pin":
+		pin := r.FormValue("pin") == "1"
+		if err := s.a.PinPost(rc.c, user, id, r.FormValue("post"), pin); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		redirect(w, r, back, map[bool]string{true: "pinned", false: "unpinned"}[pin])
 	case "post":
 		req := doc.PostRequest{Content: r.FormValue("content"), Subthread: r.FormValue("sub")}
 		target, _ := strconv.ParseUint(r.FormValue("target"), 10, 64)

@@ -5,22 +5,23 @@
 {{if .BodyHTML}}<article class="mb-body mb-doc mb-board-head">{{safe .BodyHTML}}</article>{{end}}
 <section class="mb-board" aria-labelledby="board-posts">
   <div class="mb-board-bar">
-    <h2 id="board-posts" class="mb-section-title">{{template "i" "files"}}{{t "board.posts" .Board.Total}}</h2>
+    <h2 id="board-posts" class="mb-section-title">{{template "i" "files"}}{{t "board.posts" .Board.Count}}</h2>
     <form method="get" action="{{dochref .Info.ID}}" class="mb-board-size">
       <label for="board-n">{{t "board.size"}}</label>
       <select id="board-n" name="n" data-autosubmit>{{range .Board.Sizes}}<option value="{{.}}"{{if eq . $.Board.Size}} selected{{end}}>{{t "board.size.n" .}}</option>{{end}}</select>
       <button type="submit" class="mb-ghost mb-autosubmit-go">{{t "board.size.go"}}</button>
     </form>
   </div>
-  {{if .Board.Items}}
+  {{if .Board.Rows}}
   <div class="mb-scroll">
   <table class="mb-doclist mb-boardlist">
-    <thead><tr><th scope="col">{{t "board.col.title"}}</th><th scope="col">{{t "list.type"}}</th><th scope="col">{{t "board.col.author"}}</th><th scope="col">{{t "board.col.created"}}</th></tr></thead>
-    <tbody>{{range .Board.Items}}<tr>
-      <td><a href="{{dochref .ID}}">{{.Title}}</a>{{if .Posts}} <span class="mb-count" title="{{t "board.replies" .Posts}}">{{.Posts}}</span>{{end}}{{if gt .Rev 1}} <small class="mb-muted">{{t "board.edited"}}</small>{{end}}</td>
+    <thead><tr><th scope="col">{{t "board.col.title"}}</th><th scope="col">{{t "list.type"}}</th><th scope="col">{{t "board.col.author"}}</th><th scope="col">{{t "board.col.created"}}</th>{{if .Board.CanPin}}<th scope="col"><span class="mb-sr">{{t "board.col.pin"}}</span></th>{{end}}</tr></thead>
+    <tbody>{{range .Board.Rows}}<tr{{if .Pinned}} class="mb-pinned"{{end}}>
+      <td>{{if .Pinned}}<span class="mb-pin" title="{{t "board.pinned"}}">{{template "i" "pin"}}<span class="mb-sr">{{t "board.pinned"}}</span></span>{{end}}<a href="{{dochref .ID}}">{{.Title}}</a>{{if .Posts}} <span class="mb-count" title="{{t "board.replies" .Posts}}">{{.Posts}}</span>{{end}}{{if gt .Rev 1}} <small class="mb-muted">{{t "board.edited"}}</small>{{end}}</td>
       <td><span class="mb-type">{{template "i" (printf "t-%s" .Type)}}{{t (printf "edit.type.%d" .Type)}}</span></td>
       <td>{{template "link" .Author}}</td>
       <td>{{fmtTime .Created}}</td>
+      {{if $.Board.CanPin}}<td><form method="post" action="{{dochref $.Info.ID}}?action=pin" class="mb-pin-form"><input type="hidden" name="post" value="{{.ID}}"><input type="hidden" name="pin" value="{{if .Pinned}}0{{else}}1{{end}}"><button type="submit" class="mb-ghost">{{template "i" "pin"}}{{if .Pinned}}{{t "board.unpin"}}{{else}}{{t "board.pin"}}{{end}}</button></form></td>{{end}}
     </tr>{{end}}</tbody>
   </table>
   </div>

@@ -450,7 +450,7 @@ func (a *App) CreateDoc(c Client, actor, id string, typ doc.TypeCode, content st
 	if err := a.checkCategories(actor, meta, ""); err != nil {
 		return err
 	}
-	meta.Intro = "" // 소개 문서는 SetIntro 로만 정한다
+	meta.Intro, meta.Pinned = "", nil // 소개 문서·고정 글은 SetIntro·PinPost 로만 정한다
 	if err := a.checkQuota(actor, 0); err != nil {
 		a.audit(audit.Entry{Actor: actor, Action: "doc.create", Target: id, Result: "quota", Net: c.net()})
 		return err
@@ -476,7 +476,8 @@ func (a *App) EditDoc(c Client, actor, id string, baseRev int, content string, m
 	if err := a.checkCategories(actor, meta, cur.Meta.MainCategory); err != nil {
 		return 0, err
 	}
-	meta.Intro = cur.Meta.Intro // 소개 문서는 SetIntro 로만 바꾼다(되돌리기로도 바뀌지 않는다)
+	// 소개 문서·고정 글은 SetIntro·PinPost 로만 바꾼다(되돌리기로도 바뀌지 않는다)
+	meta.Intro, meta.Pinned = cur.Meta.Intro, cur.Meta.Pinned
 	if err := a.checkSectionWrites(actor, id, old, content); err != nil {
 		return 0, err
 	}

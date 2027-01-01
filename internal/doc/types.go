@@ -94,6 +94,8 @@ type Meta struct {
 	// Intro 는 이 화면에 임베딩할 소개 문서 ID. 게시판(type 6)과, 메인 페이지 설정을 담는 ACL 시스템 문서만 쓴다.
 	// 문서 고치기로는 바뀌지 않고 app.SetIntro 로만 정한다.
 	Intro string `json:"intro,omitempty"`
+	// Pinned 는 게시판(type 6) 글 목록 위에 늘 고정할 글 ID(고정한 순서, 최근이 앞). app.PinPost 로만 바꾼다.
+	Pinned []string `json:"pinned,omitempty"`
 }
 
 // Revision 은 문서 본문의 한 판. 본문은 문서 데이터 키로 봉인되어 있다.

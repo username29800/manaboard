@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -64,10 +65,13 @@ func BoardPageSize(n int) int {
 
 // BoardView 는 게시판 화면의 글 목록 한 쪽.
 type BoardView struct {
-	Paged[BoardPost]
-	Size  int
-	Sizes []int
-	Base  string // 쪽 링크의 앞부분(화면 계층이 채운다)
+	Paged[BoardPost]             // 고정하지 않은 글(최신순)
+	Pinned           []BoardPost // 고정한 글: 모든 쪽의 맨 위에 보인다(쪽 나누기에 들지 않는다)
+	Count            int         // 열람자에게 보이는 글 수(고정 글 포함)
+	CanPin           bool        // 열람자가 글을 고정·해제할 수 있는지
+	Size             int
+	Sizes            []int
+	Base             string // 쪽 링크의 앞부분(화면 계층이 채운다)
 }
 
 // BoardPost 는 게시판 목록의 한 줄.
@@ -79,7 +83,8 @@ type BoardPost struct {
 	Created time.Time
 	Updated time.Time
 	Rev     int
-	Posts   int // 포럼·워크스페이스 글의 글 수(헤드 제외)
+	Posts   int  // 포럼·워크스페이스 글의 글 수(헤드 제외)
+	Pinned  bool // 게시판 위에 고정된 글
 }
 
 // BoardAs 는 게시판의 글 목록에서 page 쪽(size 개씩)을 돌려준다. 게시판 R 이 필요하고, 열람자가 읽을 수 있는
@@ -97,14 +102,80 @@ func (a *App) BoardAs(w Who, board string, page, size int) (*BoardView, error) {
 	}
 	size = BoardPageSize(size)
 	var rows []BoardPost
+	pinned := map[string]BoardPost{}
 	for _, p := range a.Docs.BoardPosts(board) {
 		if !a.Permits(w, acl.Object{Doc: p.ID}, acl.Read) {
 			continue
 		}
-		rows = append(rows, BoardPost{ID: p.ID, Title: p.Meta.Title, Type: p.Type, Author: a.userRef(w.User, p.Creator),
-			Created: p.Created, Updated: p.Updated, Rev: p.Rev, Posts: p.Articles})
+		row := BoardPost{ID: p.ID, Title: p.Meta.Title, Type: p.Type, Author: a.userRef(w.User, p.Creator),
+			Created: p.Created, Updated: p.Updated, Rev: p.Rev, Posts: p.Articles}
+		if slices.Contains(info.Meta.Pinned, p.ID) {
+			row.Pinned = true
+			pinned[p.ID] = row
+			continue
+		}
+		rows = append(rows, row)
 	}
-	return &BoardView{Paged: Paginate(rows, page, size), Size: size, Sizes: BoardPageSizes}, nil
+	v := &BoardView{Paged: Paginate(rows, page, size), Count: len(rows) + len(pinned), CanPin: a.CanPinAs(w, board), Size: size, Sizes: BoardPageSizes}
+	for _, id := range info.Meta.Pinned { // 고정한 순서(최근이 앞). 게시판을 떠났거나 휴지통에 있거나 못 읽는 글은 빠진다.
+		if row, ok := pinned[id]; ok {
+			v.Pinned = append(v.Pinned, row)
+		}
+	}
+	return v, nil
+}
+
+// Rows 는 이 쪽에 보일 글: 고정 글 다음에 이 쪽의 글.
+func (v *BoardView) Rows() []BoardPost { return append(slices.Clone(v.Pinned), v.Items...) }
+
+// ErrPinLimit 은 게시판에 고정한 글이 이미 doc.MaxPinned 개일 때.
+var ErrPinLimit = errors.New("app: too many pinned posts on this board")
+
+// CanPinAs 는 주체가 게시판 글을 고정·해제할 수 있는지: 게시판 생성 권한(CanCreateBoard)과 그 게시판의 W 가
+// 모두 있어야 한다. 읽기 전용이면 늘 거짓.
+func (a *App) CanPinAs(w Who, board string) bool { return !w.ReadOnly && a.canPin(w.User, board) }
+
+func (a *App) canPin(user, board string) bool {
+	info, ok := a.Docs.Get(board)
+	return ok && info.Type == doc.TypeBoard && info.Trashed == nil && a.CanCreateBoard(user) &&
+		a.can(user, acl.Object{Doc: board}, acl.Write)
+}
+
+// PinPost 는 게시판 글을 목록 맨 위에 고정하거나(pin) 해제한다. 고정할 글은 지금 그 게시판에 있고 휴지통에 없으며
+// 고정하는 사람이 읽을 수 있어야 한다. 해제는 게시판을 떠난 글에도 된다. 게시판 문서의 새 판으로 남는다.
+func (a *App) PinPost(c Client, actor, board, post string, pin bool) error {
+	if !a.canPin(actor, board) {
+		a.audit(audit.Entry{Actor: actor, Action: "board.pin", Target: board, Detail: post, Result: "denied", Net: c.net()})
+		return ErrDenied
+	}
+	info, _ := a.Docs.Get(board)
+	pinned := slices.Clone(info.Meta.Pinned)
+	at := slices.Index(pinned, post)
+	comment := "글 고정 해제: " + post
+	switch {
+	case pin && at >= 0, !pin && at < 0:
+		return nil // 이미 그 상태
+	case pin:
+		p, ok := a.Docs.Get(post)
+		if !ok || p.Trashed != nil || p.Meta.MainCategory != board || !a.can(actor, acl.Object{Doc: post}, acl.Read) {
+			return ErrBadRequest
+		}
+		if len(pinned) >= doc.MaxPinned {
+			return ErrPinLimit
+		}
+		pinned, comment = append([]string{post}, pinned...), "글 고정: "+post
+	default:
+		pinned = slices.Delete(pinned, at, at+1)
+	}
+	src, cur, err := a.Docs.Content(board, 0)
+	if err != nil {
+		return err
+	}
+	meta := cur.Meta
+	meta.Pinned = pinned
+	_, err = a.Docs.Revise(board, actor, info.Rev, src, meta, comment)
+	a.audit(audit.Entry{Actor: actor, Action: "board.pin", Target: board, Detail: post + " " + strconv.FormatBool(pin), Result: result(err), Net: c.net()})
+	return err
 }
 
 // BoardPostRequest 는 게시판 새 글.
