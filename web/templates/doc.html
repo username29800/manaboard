@@ -239,6 +239,7 @@
     <p>{{t "home.intro"}}</p>
   </div>
 </section>
+{{template "intro" .Data.Intro}}
 
 <ul class="mb-tiles" aria-label="{{t "home.tiles"}}">
   {{if .CanCreate}}<li><a class="mb-tile" href="/new"><span class="mb-tile-icon">{{template "i" "plus"}}</span><strong>{{t "home.tile.new"}}</strong><span>{{t "home.tile.new.d"}}</span></a></li>{{end}}

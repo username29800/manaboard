@@ -317,7 +317,7 @@ var en = map[string]string{
 	"board.back":                 "Back to board",
 	"board.write":                "New post",
 	"board.write.first":          "Write the first post",
-	"board.edithead":             "Edit board intro",
+	"board.edithead":             "Edit board page",
 	"board.posts":                "%d posts",
 	"board.size":                 "Per page",
 	"board.size.n":               "%d",
@@ -365,4 +365,17 @@ var en = map[string]string{
 	"err.notpostable":            "Only wiki page, forum and workspace documents can be posted to a board.",
 	"err.boardgrant":             "Board creation (system:create-board) can only be granted to individual users (user:ID).",
 	"err.notboard":               "This page is not a board.",
+
+	// Intro documents (boards and the home page)
+	"intro.label":       "Introduction",
+	"intro.open":        "Open intro page",
+	"intro.edit":        "Edit intro",
+	"intro.unavailable": "The intro page %s can't be shown: it doesn't exist, is in the trash, or you can't read it.",
+	"intro.empty":       "No intro page yet.",
+	"intro.set":         "Choose intro page",
+	"intro.field":       "Intro page ID",
+	"intro.hint":        "Pick an existing wiki page, or type a new name to create one (for a board, the current board body moves into it). Leave empty to unlink. The intro only shows to people who can read that page.",
+	"intro.submit":      "Set",
+	"flash.intro":       "Intro page updated.",
+	"err.intro":         "Only a wiki page (type 1) you can read can be used as an intro.",
 }

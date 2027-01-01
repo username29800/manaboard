@@ -23,7 +23,8 @@ type listView struct {
 	Missing string
 	Page    int
 	Pages   int
-	Base    string // 쪽 링크의 앞부분(예: "/?p=")
+	Base    string         // 쪽 링크의 앞부분(예: "/?p=")
+	Intro   *app.IntroView // 메인 페이지의 소개 문서
 }
 
 const listPageSize = 50
@@ -35,7 +36,8 @@ func pageParam(r *http.Request) int {
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request, rc reqCtx) {
 	pg := s.a.RecentVisible(rc.sess.UserID, pageParam(r), listPageSize)
-	s.render(w, r, 200, "home", view{Title: tr(r, "home.title"), Data: listView{Heading: tr(r, "list.recent"), Docs: pg.Items, Page: pg.Page, Pages: pg.Pages, Base: "/?p="}})
+	s.render(w, r, 200, "home", view{Title: tr(r, "home.title"), Data: listView{Heading: tr(r, "list.recent"), Docs: pg.Items, Page: pg.Page, Pages: pg.Pages, Base: "/?p=",
+		Intro: s.a.IntroAs(app.WhoOf(rc.sess), app.HomeIntroHost)}})
 }
 
 func (s *Server) search(w http.ResponseWriter, r *http.Request, rc reqCtx) {
@@ -229,6 +231,8 @@ func (s *Server) docPost(w http.ResponseWriter, r *http.Request, rc reqCtx) {
 		redirect(w, r, back, "saved")
 	case "write":
 		s.boardWrite(w, r, rc, id)
+	case "intro":
+		s.setIntro(w, r, rc, id)
 	case "post":
 		req := doc.PostRequest{Content: r.FormValue("content"), Subthread: r.FormValue("sub")}
 		target, _ := strconv.ParseUint(r.FormValue("target"), 10, 64)

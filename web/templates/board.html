@@ -1,6 +1,7 @@
 {{/* 게시판(type 6): 게시판 화면의 글 목록, 글쓰기 화면, 게시판·주 분류 모아보기 */}}
 
 {{define "board"}}
+{{template "intro" .Intro}}
 {{if .BodyHTML}}<article class="mb-body mb-doc mb-board-head">{{safe .BodyHTML}}</article>{{end}}
 <section class="mb-board" aria-labelledby="board-posts">
   <div class="mb-board-bar">
@@ -29,6 +30,23 @@
   {{template "pager" .Board}}
 </section>
 {{end}}
+
+{{/* 소개 문서: 게시판·메인 페이지 위에 임베딩한다(HTML 은 markup 렌더러 출력). */}}
+{{define "intro"}}{{with .}}{{if or .HTML .CanSet}}
+<section class="mb-intro" aria-label="{{t "intro.label"}}">
+  {{if .HTML}}<article class="mb-body mb-doc">{{safe .HTML}}</article>
+  <p class="mb-intro-foot"><a href="{{dochref .ID}}">{{template "i" "t-reference"}}{{t "intro.open"}}</a>{{if .CanEdit}}<a href="{{dochref .ID}}?action=edit">{{template "i" "edit"}}{{t "intro.edit"}}</a>{{end}}</p>
+  {{else if .Unavailable}}<p class="mb-muted">{{t "intro.unavailable" .ID}}</p>
+  {{else}}<p class="mb-muted">{{t "intro.empty"}}</p>{{end}}
+  {{if .CanSet}}<details class="mb-intro-set"><summary>{{template "i" "book"}}{{t "intro.set"}}</summary>
+    <form method="post" action="{{dochref .Host}}?action=intro" class="mb-form">
+      <label>{{t "intro.field"}} <input name="intro" maxlength="200" value="{{if .ID}}{{.ID}}{{else}}{{.Suggest}}{{end}}"></label>
+      <small class="mb-muted">{{t "intro.hint"}}</small>
+      <p class="mb-form-actions"><button type="submit">{{t "intro.submit"}}</button></p>
+    </form>
+  </details>{{end}}
+</section>
+{{end}}{{end}}{{end}}
 
 {{define "boardwrite"}}
 {{with .Data}}

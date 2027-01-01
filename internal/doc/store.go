@@ -737,6 +737,9 @@ func cleanMeta(m Meta, id string) Meta {
 	}
 	m.Categories = cats
 	m.MainCategory = strings.TrimSpace(m.MainCategory)
+	if m.Intro = strings.TrimSpace(m.Intro); m.Intro != "" && (ValidDocID(m.Intro) != nil || m.Intro == id) {
+		m.Intro = ""
+	}
 	return m
 }
 

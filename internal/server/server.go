@@ -450,6 +450,8 @@ func friendly(lang string, err error) string {
 		key = "err.badstate"
 	case errors.Is(err, app.ErrBoardGrant):
 		key = "err.boardgrant"
+	case errors.Is(err, app.ErrIntro):
+		key = "err.intro"
 	case strings.HasPrefix(err.Error(), "passhash: "):
 		key = "err.policy"
 	}

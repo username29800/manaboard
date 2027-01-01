@@ -37,7 +37,21 @@ func (s *Server) boardPage(w http.ResponseWriter, r *http.Request, rc reqCtx, p 
 	}
 	bv.Base = app.DocHref(p.Info.ID) + "?n=" + strconv.Itoa(bv.Size) + "&p="
 	p.Board = bv
+	p.Intro = s.a.IntroAs(app.WhoOf(rc.sess), p.Info.ID)
 	return nil
+}
+
+// setIntro 는 게시판(또는 메인 페이지)의 소개 문서를 정한다.
+func (s *Server) setIntro(w http.ResponseWriter, r *http.Request, rc reqCtx, host string) {
+	if _, err := s.a.SetIntro(rc.c, rc.sess.UserID, host, r.FormValue("intro")); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	back := app.DocHref(host)
+	if host == app.HomeIntroHost {
+		back = "/"
+	}
+	redirect(w, r, back, "intro")
 }
 
 type boardWriteView struct {

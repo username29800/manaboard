@@ -326,7 +326,7 @@ var ko = map[string]string{
 	"board.back":                 "게시판 목록으로",
 	"board.write":                "글쓰기",
 	"board.write.first":          "첫 글 쓰기",
-	"board.edithead":             "게시판 소개 편집",
+	"board.edithead":             "게시판 문서 편집",
 	"board.posts":                "글 %d개",
 	"board.size":                 "한 쪽에",
 	"board.size.n":               "%d개씩",
@@ -374,4 +374,17 @@ var ko = map[string]string{
 	"err.notpostable":            "게시판에는 위키 문서·포럼·워크스페이스 형식의 문서만 올릴 수 있습니다.",
 	"err.boardgrant":             "게시판 생성 권한(system:create-board)은 사용자(user:아이디)에게 하나씩만 줄 수 있습니다.",
 	"err.notboard":               "게시판 문서가 아닙니다.",
+
+	// 소개 문서(게시판·메인 페이지)
+	"intro.label":       "소개",
+	"intro.open":        "소개 문서 보기",
+	"intro.edit":        "소개 고치기",
+	"intro.unavailable": "소개 문서 %s 를 보여 줄 수 없습니다. 없거나, 휴지통에 있거나, 읽을 권한이 없습니다.",
+	"intro.empty":       "아직 소개 문서가 없습니다.",
+	"intro.set":         "소개 문서 정하기",
+	"intro.field":       "소개 문서 ID",
+	"intro.hint":        "있는 위키 문서를 고르거나, 없는 이름을 적으면 새 위키 문서로 만듭니다(게시판이면 지금 게시판 본문을 그 문서로 옮깁니다). 비우면 연결을 끊습니다. 소개는 그 문서를 읽을 수 있는 사람에게만 보입니다.",
+	"intro.submit":      "정하기",
+	"flash.intro":       "소개 문서를 정했습니다.",
+	"err.intro":         "소개로는 읽을 수 있는 위키 문서(type 1)만 고를 수 있습니다.",
 }

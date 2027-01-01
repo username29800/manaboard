@@ -91,6 +91,9 @@ type Meta struct {
 	MainCategory string   `json:"main,omitempty"` // 주 분류(type 4) 또는 게시판(type 6) 문서 ID
 	Categories   []string `json:"cats,omitempty"` // 일반 분류 문서들(헤더에 역링크로 표시)
 	ShowTOC      *bool    `json:"toc,omitempty"`  // nil 이면 형식 기본값
+	// Intro 는 이 화면에 임베딩할 소개 문서 ID. 게시판(type 6)과, 메인 페이지 설정을 담는 ACL 시스템 문서만 쓴다.
+	// 문서 고치기로는 바뀌지 않고 app.SetIntro 로만 정한다.
+	Intro string `json:"intro,omitempty"`
 }
 
 // Revision 은 문서 본문의 한 판. 본문은 문서 데이터 키로 봉인되어 있다.
