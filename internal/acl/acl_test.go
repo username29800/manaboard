@@ -62,6 +62,27 @@ func TestDocumentMasksUser(t *testing.T) {
 	}
 }
 
+func TestWildcards(t *testing.T) {
+	p := NewPolicy("root")
+	must(t, p.Grant("root", User(Wildcard), Object{Doc: Wildcard}, Read|Ref))
+	if p.Effective(User("anyone"), Object{Doc: "아무 문서"}) != Read|Ref {
+		t.Fatal("wildcard grant not applied")
+	}
+	if p.Effective(User("anyone"), Object{Doc: SystemACLDoc}) != None {
+		t.Fatal("wildcard must never cover system objects")
+	}
+	if p.Effective(User("anyone"), Object{Doc: "user:bob"}) != None {
+		t.Fatal("document wildcard must not cover user objects")
+	}
+	must(t, p.Grant("root", Doc(Wildcard), Object{Doc: "user:*"}, Ref))
+	if p.InDocument("anyone", "page", Object{Doc: "user:bob"}) != None {
+		t.Fatal("user perm must still mask document perm")
+	}
+	if err := p.SystemSet("alice", User("x"), Object{Doc: "d"}, All); err == nil {
+		t.Fatal("SystemSet accepted a non-system actor")
+	}
+}
+
 func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {

@@ -1,21 +1,15 @@
-// Package markup 은 마크다운 기반 자체 문법의 파서와 HTML 렌더러가 들어갈 자리다.
-//
-// 지원 예정 블록 (type code 1 요구사항):
-//   - 자체 포맷 텍스트 / 마크다운 텍스트
-//   - 구조화 마크업 시각화: XML, JSON, YAML, TOML → 트리 또는 노드 네트워크
-//     (encoding/xml, encoding/json 은 stdlib, YAML/TOML 은 자체 파서 필요)
-//   - 이미지, 코드 블록, 인용, 표
-//   - 수치 그래프, 순서도, 집합형/관계형 다이어그램 → 서버에서 SVG 로 렌더링
-//   - 미리보기 없는 하이퍼링크 (외부 요청을 서버가 대신 보내지 않음 → SSRF/추적 방지)
-//   - 스크립트 없는 HTML (허용 목록 기반 sanitizer)
+// Package markup 은 마크다운 기반 자체 문법(docs/SYNTAX.md)의 파서와 HTML 렌더러다.
 //
 // 보안 원칙:
-//   - 렌더러는 AST → HTML 을 html/template 수준으로 이스케이프하며, 원문 HTML 은
-//     허용 목록(태그·속성·URL 스킴)을 통과한 것만 출력한다. on* 속성, style 의
-//     url()/expression, javascript:/data: URL, <script>/<iframe>/<object>/<svg> 원문은 금지.
-//   - 참조/임베딩은 렌더링 시점에 acl.Policy.InDocument 로 검사:
-//     X(참조) 없음 → 일반 텍스트, R(읽기) 없음 → 임베딩 불가 자리표시.
-//   - 파서는 입력 크기·중첩 깊이 상한을 둬 자원 고갈을 막는다.
+//   - 원문의 모든 텍스트는 이스케이프된다. 인라인 HTML 은 허용하지 않으며, 원시 HTML 은
+//     ```html 펜스로만 넣을 수 있고 허용 목록 sanitizer 를 통과한 것만 출력된다(스크립트 없음).
+//   - 외부 링크는 http/https/mailto 만, rel="noopener noreferrer nofollow" 로 출력하며
+//     서버가 대상 주소에 접속하지 않는다(미리보기 없음 → SSRF·추적 방지).
+//   - 이미지는 내부 파일 저장소의 것만 표시한다(외부 이미지 = 열람자 추적 수단이므로 링크로 대체).
+//   - 문서 참조·임베딩·단락 표시는 렌더링 시점에 Resolver 가 ACL 로 판단한다:
+//     참조(X) 없음 → 일반 텍스트, 읽기(R) 없음 → 임베딩/단락 대신 "권한 없음" 표시.
+//   - 다이어그램·데이터 시각화는 서버가 SVG 로 만든다(스크립트 없음, 프레젠테이션 속성만 사용).
+//   - 입력 크기·중첩 깊이·노드 수에 상한을 둔다.
 package markup
 
 // Limits 는 파서 자원 상한.
@@ -23,7 +17,8 @@ type Limits struct {
 	MaxSourceBytes int
 	MaxDepth       int
 	MaxNodes       int
+	MaxEmbedDepth  int
 }
 
 // DefaultLimits 는 기본 상한.
-var DefaultLimits = Limits{MaxSourceBytes: 4 << 20, MaxDepth: 64, MaxNodes: 200_000}
+var DefaultLimits = Limits{MaxSourceBytes: 4 << 20, MaxDepth: 32, MaxNodes: 200_000, MaxEmbedDepth: 3}

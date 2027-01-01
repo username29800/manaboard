@@ -14,17 +14,14 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
-	"manaboard/internal/acl"
+	"manaboard/internal/app"
 	"manaboard/internal/auth"
 	"manaboard/internal/cli"
 	"manaboard/internal/crypto/hybridsig"
-	"manaboard/internal/crypto/passhash"
-	"manaboard/internal/event"
-	"manaboard/internal/keyring"
 	"manaboard/internal/server"
-	"manaboard/internal/store"
 	"manaboard/web"
 )
 
@@ -35,70 +32,55 @@ func main() {
 	}
 }
 
+type listFlag []string
+
+func (l *listFlag) String() string     { return strings.Join(*l, ",") }
+func (l *listFlag) Set(s string) error { *l = append(*l, s); return nil }
+
 func run() error {
 	data := flag.String("data", "data", "데이터 디렉터리")
 	addr := flag.String("addr", "127.0.0.1:8443", "수신 주소")
-	origin := flag.String("origin", "https://localhost:8443", "공개 출처(서명 메시지에 포함)")
+	origin := flag.String("origin", "", "공개 출처 (기본: https://localhost:<포트>)")
 	cert := flag.String("cert", "", "TLS 인증서 (기본: DATA/dev-cert.pem)")
 	key := flag.String("key", "", "TLS 개인키 (기본: DATA/dev-key.pem)")
 	passFile := flag.String("passphrase-file", "", "키링 패스프레이즈 파일")
-	admin := flag.String("admin", "", "초기 관리자 사용자 ID")
+	var admins, cpDirs listFlag
+	flag.Var(&admins, "admin", "관리자 사용자 ID (여러 번 지정 가능)")
+	flag.Var(&cpDirs, "checkpoint-dir", "추가 체크포인트 위치 (다른 매체 권장, 여러 번 지정 가능)")
 	devBootstrap := flag.String("dev-bootstrap", "", "개발 전용: USER=PUBFILE 형태로 활성 계정+공개키를 미리 등록")
+	dev := flag.Bool("dev", false, "개발 모드 (짧은 HSTS)")
 	allowClassical := flag.Bool("allow-classical-kex", false, "PQ 하이브리드가 아닌 TLS 키 교환도 허용 (비권장)")
 	flag.Parse()
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-
+	if *origin == "" {
+		_, port, _ := strings.Cut(*addr, ":")
+		*origin = "https://localhost:" + port
+	}
 	p, err := cli.ReadPassphrase(*passFile, "키링 패스프레이즈")
 	if err != nil {
 		return err
 	}
-	kr, err := keyring.Open(filepath.Join(*data, "keyring.mbk"), p)
+	a, err := app.Open(app.Config{DataDir: *data, CheckpointDirs: cpDirs, Origin: *origin, Admins: admins, Logger: logger}, p)
 	clear(p)
 	if err != nil {
 		return err
 	}
-	defer kr.Close()
-
-	hasher, err := passhash.New(kr.Key("passhash").Bytes())
-	if err != nil {
+	defer a.Close()
+	if err := a.SeedHelp(web.SyntaxHelp()); err != nil {
 		return err
 	}
-	reg, err := auth.NewRegistry(hasher)
-	if err != nil {
-		return err
-	}
-	policy := acl.NewPolicy(*admin)
-
-	// 빈 상태 → 저장소 전체 검증·재생 → 이후 변경은 저장소에 먼저 기록.
-	// 변조, 끊긴 꼬리, 알 수 없는 이벤트 중 하나라도 있으면 기동하지 않는다(fail closed).
-	log, err := store.Open(filepath.Join(*data, "store.mbs"), kr.Key("store/enc"), kr.Key("store/mac"), event.Replay(reg, policy))
-	if err != nil {
-		if errors.Is(err, store.ErrTornTail) {
-			return fmt.Errorf("%w\n마지막 기록이 중간에 끊겼습니다. 확인 후 `manactl repair -data %s` 로 끊긴 바이트만 잘라낼 수 있습니다", err, *data)
-		}
-		return fmt.Errorf("store: %w", err)
-	}
-	defer log.Close()
-	reg.AttachSink(log)
-	policy.AttachSink(log)
-	seq, _ := log.Head()
-	logger.Info("store replayed", "records", seq)
 
 	if *devBootstrap != "" {
-		if err := bootstrap(reg, *devBootstrap); err != nil {
+		if err := bootstrap(a.Accounts, *devBootstrap); err != nil {
 			return fmt.Errorf("dev-bootstrap: %w", err)
 		}
 		logger.Warn("DEV BOOTSTRAP ACTIVE — 운영 환경에서 사용 금지")
 	}
 
-	d := server.Deps{
-		Logger:   logger,
-		Accounts: reg,
-		Authn:    auth.NewAuthenticator(kr.ServerID, *origin, reg),
-		Sessions: auth.NewSessionStore(kr.Key("session")),
-		Policy:   policy,
-		Static:   web.Static(),
+	srv, err := server.New(a, server.Config{Dev: *dev, Static: web.Static(), Templates: web.Templates(), Logger: logger})
+	if err != nil {
+		return err
 	}
 	if *cert == "" {
 		*cert = filepath.Join(*data, "dev-cert.pem")
@@ -106,23 +88,25 @@ func run() error {
 	if *key == "" {
 		*key = filepath.Join(*data, "dev-key.pem")
 	}
-	srv := server.NewHTTPServer(*addr, server.Handler(d), !*allowClassical)
+	hs := server.NewHTTPServer(*addr, srv.Handler(), !*allowClassical)
+	a.Start()
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		srv.Shutdown(sctx)
+		hs.Shutdown(sctx)
 	}()
-	logger.Info("listening", "addr", *addr, "server_id", kr.ServerID, "pq_required", !*allowClassical)
-	if err := srv.ListenAndServeTLS(*cert, *key); !errors.Is(err, http.ErrServerClosed) {
+	logger.Info("listening", "addr", *addr, "origin", *origin, "server_id", a.KR.ServerID, "pq_required", !*allowClassical)
+	if err := hs.ListenAndServeTLS(*cert, *key); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil
 }
 
+// bootstrap 은 개발용 활성 계정을 만들고 공개키가 없으면 추가한다.
 func bootstrap(reg *auth.Registry, spec string) error {
 	user, file, ok := strings.Cut(spec, "=")
 	if !ok {
@@ -140,19 +124,19 @@ func bootstrap(reg *auth.Registry, spec string) error {
 	if err != nil {
 		return err
 	}
-	// 이미 저장소에 있는 계정이면(두 번째 기동부터) 아무것도 하지 않는다.
-	if reg.Exists(user) {
-		return nil
+	if !reg.Exists(user) {
+		// 백업 비밀번호는 무작위(아무도 모름) — 키 파일로만 로그인 가능.
+		rnd := make([]byte, 32)
+		rand.Read(rnd)
+		if err := reg.Register(user, base64.RawURLEncoding.EncodeToString(rnd)); err != nil {
+			return err
+		}
+		if err := reg.Approve(user, "system:dev-bootstrap"); err != nil {
+			return err
+		}
 	}
-	// 백업 비밀번호는 무작위(아무도 모름) — 키 파일로만 로그인 가능.
-	rnd := make([]byte, 32)
-	rand.Read(rnd)
-	if err := reg.Register(user, base64.RawURLEncoding.EncodeToString(rnd)); err != nil {
+	if _, err := reg.AddKey(user, pub, "dev-bootstrap"); err != nil && !errors.Is(err, auth.ErrExists) {
 		return err
 	}
-	if err := reg.Approve(user); err != nil {
-		return err
-	}
-	_, err = reg.AddKey(user, pub, "dev-bootstrap")
-	return err
+	return nil
 }

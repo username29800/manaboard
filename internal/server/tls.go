@@ -9,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"math/big"
+	"net/http"
 	"os"
 	"time"
 )
@@ -74,4 +75,18 @@ func writeExcl(path string, b []byte) error {
 		return err
 	}
 	return f.Close()
+}
+
+// NewHTTPServer 는 타임아웃이 설정된 http.Server 를 만든다(Slowloris 등 방어).
+func NewHTTPServer(addr string, h http.Handler, requirePQ bool) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           h,
+		TLSConfig:         TLSConfig(requirePQ),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       2 * time.Minute, // 큰 파일 업로드 허용
+		WriteTimeout:      2 * time.Minute,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    32 << 10,
+	}
 }

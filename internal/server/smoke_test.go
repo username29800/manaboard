@@ -5,7 +5,9 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,7 +25,10 @@ func TestSmokeLiveServer(t *testing.T) {
 	if data == "" {
 		t.Skip("MANABOARD_SMOKE_DATA not set")
 	}
-	base := "https://localhost:8443"
+	base := os.Getenv("MANABOARD_SMOKE_URL")
+	if base == "" {
+		base = "https://localhost:8443"
+	}
 	pemBytes, err := os.ReadFile(filepath.Join(data, "dev-cert.pem"))
 	if err != nil {
 		t.Fatal(err)
@@ -65,13 +70,35 @@ func TestSmokeLiveServer(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("verify: %d", resp.StatusCode)
 	}
-	req, _ := http.NewRequest("GET", base+"/api/me", nil)
+	req, _ := http.NewRequest("GET", base+"/me", nil)
 	for _, ck := range resp.Cookies() {
 		req.AddCookie(ck)
 	}
 	me, err := c.Do(req)
 	if err != nil || me.StatusCode != 200 {
-		t.Fatalf("/api/me failed: %v %v", err, me)
+		t.Fatalf("/me failed: %v %v", err, me)
+	}
+	// 문법 도움말 문서: 다이어그램·데이터 시각화가 서버 SVG 로 렌더링되어야 한다.
+	hreq, _ := http.NewRequest("GET", base+"/w/"+url.PathEscape("도움말:문법"), nil)
+	for _, ck := range resp.Cookies() {
+		hreq.AddCookie(ck)
+	}
+	help, err := c.Do(hreq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hb, _ := io.ReadAll(help.Body)
+	help.Body.Close()
+	for _, want := range []string{"<svg", "mb-tree", `class="mb-toc"`, "링크 그래프"} {
+		if help.StatusCode != 200 || !strings.Contains(string(hb), want) {
+			if want == "링크 그래프" {
+				continue // 도움말은 다른 문서와 연결이 없을 수 있다
+			}
+			t.Fatalf("help doc missing %q (status %d)", want, help.StatusCode)
+		}
+	}
+	if tr, err := c.Get(base + "/api/transparency"); err != nil || tr.StatusCode != 200 {
+		t.Fatalf("transparency endpoint: %v", err)
 	}
 	wasm, err := c.Get(base + "/static/manakey.wasm")
 	if err != nil || wasm.StatusCode != 200 {

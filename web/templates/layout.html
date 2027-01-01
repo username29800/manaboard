@@ -1,0 +1,43 @@
+{{define "layout"}}<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>{{.Title}} · manaboard</title>
+  <link rel="stylesheet" href="/static/app.css" integrity="{{sri "app.css"}}">
+  {{- range .Scripts}}
+  <script src="/static/{{.}}" integrity="{{sri .}}" defer></script>
+  {{- end}}
+</head>
+<body data-page="{{.Page}}" data-wasm-sri="{{sri "manakey.wasm"}}">
+<header class="mb-top">
+  <a href="/" class="mb-brand">manaboard</a>
+  {{- if .Full}}
+  <form action="/search" method="get" class="mb-search" role="search">
+    <input name="q" type="search" placeholder="제목·태그 검색" aria-label="검색" value="{{.Query}}">
+  </form>
+  {{- end}}
+  <nav class="mb-nav">
+    {{- if .Full}}
+    {{if .CanCreate}}<a href="/new">새 문서</a>{{end}}
+    {{if .CanAdmin}}<a href="/w/system:acl">관리</a>{{end}}
+    {{- end}}
+    {{- if .User}}
+    <a href="/me">{{.User}}</a>
+    <form method="post" action="/logout" class="mb-inline"><button type="submit">로그아웃</button></form>
+    {{- else}}
+    <a href="/login">로그인</a> <a href="/signup">가입 신청</a>
+    {{- end}}
+  </nav>
+</header>
+<main id="main">
+  {{- if .Flash}}<p class="mb-flash" role="status">{{.Flash}}</p>{{end}}
+  {{- if .Error}}<p class="mb-error" role="alert">{{.Error}}</p>{{end}}
+  {{template "content" .}}
+</main>
+<footer class="mb-foot">
+  <span id="mb-transparency" role="status" aria-live="polite"></span>
+</footer>
+</body>
+</html>{{end}}

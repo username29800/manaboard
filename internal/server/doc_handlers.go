@@ -1,0 +1,403 @@
+package server
+
+import (
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"manaboard/internal/acl"
+	"manaboard/internal/app"
+	"manaboard/internal/audit"
+	"manaboard/internal/auth"
+	"manaboard/internal/doc"
+)
+
+type listView struct {
+	Heading string
+	Docs    []doc.Info
+	Missing string
+}
+
+func (s *Server) home(w http.ResponseWriter, r *http.Request, rc reqCtx) {
+	docs := s.a.Visible(rc.sess.UserID, s.a.Docs.Recent(200))
+	if len(docs) > 50 {
+		docs = docs[:50]
+	}
+	s.render(w, r, 200, "list", view{Title: "최근 바뀐 문서", Data: listView{Heading: "최근 바뀐 문서", Docs: docs}})
+}
+
+func (s *Server) search(w http.ResponseWriter, r *http.Request, rc reqCtx) {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q == "" {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	// 정확히 일치하고 읽을 수 있는 문서가 있으면 바로 이동
+	if s.a.Docs.Exists(q) && s.a.CanSee(rc.sess.UserID, acl.Object{Doc: q}, acl.Read) {
+		http.Redirect(w, r, app.DocHref(q), http.StatusSeeOther)
+		return
+	}
+	docs := s.a.Visible(rc.sess.UserID, s.a.Docs.Search(q, 500))
+	if len(docs) > 100 {
+		docs = docs[:100]
+	}
+	lv := listView{Heading: "검색: " + q, Docs: docs}
+	if doc.ValidDocID(q) == nil && !s.a.Docs.Exists(q) {
+		lv.Missing = q
+	}
+	s.render(w, r, 200, "list", view{Title: "검색", Query: q, Data: lv})
+}
+
+type editView struct {
+	New     bool
+	ID      string
+	BaseRev int
+	Meta    doc.Meta
+	ShowTOC bool
+	Content string
+}
+
+func (s *Server) newPage(w http.ResponseWriter, r *http.Request, rc reqCtx) {
+	if !s.a.CanCreate(rc.sess.UserID) {
+		s.fail(w, r, app.ErrDenied)
+		return
+	}
+	s.render(w, r, 200, "edit", view{Title: "새 문서", Scripts: []string{"editor.js"},
+		Data: editView{New: true, ID: r.URL.Query().Get("id"), ShowTOC: true}})
+}
+
+func splitList(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func metaFromForm(r *http.Request) doc.Meta {
+	toc := r.FormValue("toc") == "1"
+	return doc.Meta{Title: r.FormValue("title"), Tags: splitList(r.FormValue("tags")), MainCategory: strings.TrimSpace(r.FormValue("main")),
+		Categories: splitList(r.FormValue("cats")), ShowTOC: &toc}
+}
+
+func (s *Server) create(w http.ResponseWriter, r *http.Request, rc reqCtx) {
+	id := strings.TrimSpace(r.FormValue("id"))
+	typ, _ := strconv.Atoi(r.FormValue("type"))
+	t := doc.TypeCode(typ)
+	if t == doc.TypeACL || !t.Valid() {
+		s.fail(w, r, app.ErrBadRequest)
+		return
+	}
+	if err := s.a.CreateDoc(rc.c, rc.sess.UserID, id, t, r.FormValue("content"), metaFromForm(r)); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, app.DocHref(id), "saved")
+}
+
+type historyView struct {
+	ID   string
+	Revs []doc.Revision
+}
+
+func (s *Server) docGet(w http.ResponseWriter, r *http.Request, rc reqCtx) {
+	id := r.PathValue("id")
+	q := r.URL.Query()
+	user := rc.sess.UserID
+	switch q.Get("action") {
+	case "edit":
+		src, rev, err := s.a.Source(user, id)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		info, _ := s.a.Docs.Get(id)
+		toc := info.Type.ShowTOCByDefault()
+		if rev.Meta.ShowTOC != nil {
+			toc = *rev.Meta.ShowTOC
+		}
+		s.render(w, r, 200, "edit", view{Title: "편집: " + id, Scripts: []string{"editor.js"},
+			Data: editView{ID: id, BaseRev: rev.Rev, Meta: rev.Meta, ShowTOC: toc, Content: src}})
+		return
+	case "history":
+		revs, err := s.a.History(user, id)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		s.render(w, r, 200, "history", view{Title: "역사: " + id, Data: historyView{ID: id, Revs: revs}})
+		return
+	}
+	rev, _ := strconv.Atoi(q.Get("rev"))
+	p, err := s.a.ViewDoc(rc.c, user, id, rev, q.Get("sub"))
+	if errors.Is(err, doc.ErrNotFound) {
+		lv := listView{Heading: "문서 없음"}
+		if doc.ValidDocID(id) == nil {
+			lv.Missing = id
+		}
+		s.render(w, r, 404, "list", view{Title: "문서 없음", Data: lv})
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	v := view{Title: p.Header.Title, Data: p}
+	if p.Info.Type == doc.TypeACL {
+		v.Admin = s.adminView(rc, q)
+	}
+	s.render(w, r, 200, "doc", v)
+}
+
+func (s *Server) docPost(w http.ResponseWriter, r *http.Request, rc reqCtx) {
+	id := r.PathValue("id")
+	user := rc.sess.UserID
+	back := app.DocHref(id)
+	switch r.URL.Query().Get("action") {
+	case "edit":
+		base, _ := strconv.Atoi(r.FormValue("base"))
+		if _, err := s.a.EditDoc(rc.c, user, id, base, r.FormValue("content"), metaFromForm(r), r.FormValue("comment")); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		redirect(w, r, back, "saved")
+	case "post":
+		req := doc.PostRequest{Content: r.FormValue("content"), Subthread: r.FormValue("sub")}
+		target, _ := strconv.ParseUint(r.FormValue("target"), 10, 64)
+		req.TargetN = target
+		switch r.FormValue("kind") {
+		case "reply":
+			req.Kind = doc.PostReply
+		case "edit":
+			req.Kind = doc.PostEdit
+		case "subthread":
+			req.Kind, req.Subthread = doc.PostSubthread, r.FormValue("subid")
+		default:
+			req.Kind = doc.PostNormal
+		}
+		idx, err := s.a.PostArticle(rc.c, user, id, req)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		sub, seq, _ := s.a.Docs.FindArticle(id, idx.String())
+		to := back
+		if sub != "" {
+			to += "?sub=" + url.QueryEscape(sub)
+		}
+		redirect(w, r, to+"#a"+strconv.Itoa(seq), "posted")
+	case "upload":
+		f, hdr, err := r.FormFile("file")
+		if err != nil {
+			s.fail(w, r, app.ErrBadRequest)
+			return
+		}
+		defer f.Close()
+		data, err := io.ReadAll(io.LimitReader(f, doc.MaxFileSize+1))
+		if err != nil {
+			s.fail(w, r, app.ErrBadRequest)
+			return
+		}
+		if err := s.a.PutFile(rc.c, user, id, hdr.Filename, r.FormValue("tag"), hdr.Header.Get("Content-Type"), data); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		redirect(w, r, back, "uploaded")
+	case "rebase":
+		if err := s.a.Rebase(rc.c, user, id, r.FormValue("name")); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		redirect(w, r, back, "rebased")
+	case "tag-request":
+		if err := s.a.RequestTag(rc.c, user, id, r.FormValue("tag")); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		redirect(w, r, back, "requested")
+	case "purge":
+		if err := s.a.PurgeDoc(rc.c, user, id); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		redirect(w, r, "/", "purged")
+	default:
+		s.fail(w, r, app.ErrBadRequest)
+	}
+}
+
+// 브라우저에 inline 으로 보여도 안전한 이미지 형식(SVG 는 스크립트를 담을 수 있어 제외).
+var inlineTypes = map[string]bool{"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true, "image/avif": true}
+
+func (s *Server) fileGet(w http.ResponseWriter, r *http.Request, rc reqCtx) {
+	q := r.URL.Query()
+	data, fv, err := s.a.GetFile(rc.c, rc.sess.UserID, q.Get("d"), q.Get("n"), q.Get("t"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	h := w.Header()
+	// 업로드된 파일이 같은 출처에서 스크립트로 실행되지 않도록 샌드박스 CSP 를 건다.
+	h.Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'none'; sandbox")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Cache-Control", "private, no-store")
+	ct := "application/octet-stream"
+	disp := "attachment"
+	if inlineTypes[fv.MIME] {
+		ct, disp = fv.MIME, "inline"
+	}
+	h.Set("Content-Type", ct)
+	h.Set("Content-Disposition", mime.FormatMediaType(disp, map[string]string{"filename": q.Get("n")}))
+	w.Write(data)
+}
+
+func (s *Server) userPage(w http.ResponseWriter, r *http.Request, rc reqCtx) {
+	id := r.PathValue("id")
+	if !s.a.CanSee(rc.sess.UserID, app.UserObject(id), acl.Read) && id != rc.sess.UserID {
+		s.fail(w, r, app.ErrDenied)
+		return
+	}
+	info, ok := s.a.Accounts.Get(id)
+	if !ok {
+		s.fail(w, r, auth.ErrNotFound)
+		return
+	}
+	s.render(w, r, 200, "user", view{Title: id, Data: struct {
+		ID      string
+		Status  string
+		Created any
+	}{info.ID, info.Status.String(), info.Created}})
+}
+
+func (s *Server) apiPreview(w http.ResponseWriter, r *http.Request, rc reqCtx) {
+	var req struct{ Doc, Content string }
+	if !readJSON(r, &req) {
+		s.fail(w, r, app.ErrBadRequest)
+		return
+	}
+	out, err := s.a.Preview(rc.sess.UserID, req.Doc, req.Content)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, 200, map[string]string{"html": out})
+}
+
+// --- 관리 (ACL 시스템 문서) ---
+
+type section[T any] struct {
+	Visible  bool
+	Writable bool
+	Items    T
+}
+
+type adminView struct {
+	Pending     section[[]auth.AccountInfo]
+	Users       section[[]auth.AccountInfo]
+	Documents   section[[]doc.Info]
+	Grants      section[[]acl.GrantEntry]
+	Tags        section[map[string][]doc.TagRequest]
+	Audit       section[[]audit.Entry]
+	Admins      []string
+	AuditActor  string
+	AuditAction string
+}
+
+func (s *Server) adminView(rc reqCtx, q url.Values) *adminView {
+	u := rc.sess.UserID
+	sec := func(id string) (bool, bool) {
+		return s.a.CanSee(u, app.Sec(id), acl.Read), s.a.CanSee(u, app.Sec(id), acl.Write)
+	}
+	v := &adminView{Admins: s.a.Policy.Admins(), AuditActor: q.Get("actor"), AuditAction: q.Get("action")}
+	if v.Pending.Visible, v.Pending.Writable = sec(app.SecNewAccounts); v.Pending.Visible {
+		v.Pending.Items, _ = s.a.PendingAccounts(u)
+	}
+	if v.Users.Visible, v.Users.Writable = sec(app.SecUsers); v.Users.Visible {
+		v.Users.Items, _ = s.a.AllAccounts(u)
+	}
+	if v.Documents.Visible, v.Documents.Writable = sec(app.SecDocuments); v.Documents.Visible {
+		v.Documents.Items = s.a.Docs.List()
+	}
+	if v.Grants.Visible, v.Grants.Writable = sec(app.SecGrants); v.Grants.Visible {
+		v.Grants.Items, _ = s.a.Grants(u)
+	}
+	if v.Tags.Visible, v.Tags.Writable = sec(app.SecTags); v.Tags.Visible {
+		v.Tags.Items = s.a.Docs.PendingTagRequests()
+	}
+	if v.Audit.Visible, _ = sec(app.SecAudit); v.Audit.Visible {
+		actor, action := v.AuditActor, v.AuditAction
+		v.Audit.Items, _ = s.a.AuditQuery(rc.c, u, 3, 200, func(e audit.Entry) bool {
+			return (actor == "" || e.Actor == actor) && (action == "" || strings.HasPrefix(e.Action, action))
+		})
+	}
+	return v
+}
+
+func (s *Server) adminAccount(w http.ResponseWriter, r *http.Request, rc reqCtx) {
+	if err := s.a.AdminAccount(rc.c, rc.sess.UserID, r.FormValue("op"), r.FormValue("id")); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, "/w/system:acl", "done")
+}
+
+// parsePrincipal 은 "user:alice" / "doc:문서" / "user:*" 를 해석한다.
+func parsePrincipal(s string) (acl.Principal, bool) {
+	s = strings.TrimSpace(s)
+	switch {
+	case strings.HasPrefix(s, "user:"):
+		id := strings.TrimPrefix(s, "user:")
+		return acl.User(id), id == acl.Wildcard || auth.ValidUserID(id)
+	case strings.HasPrefix(s, "doc:"):
+		id := strings.TrimPrefix(s, "doc:")
+		return acl.Doc(id), id == acl.Wildcard || doc.ValidDocID(id) == nil
+	}
+	return acl.Principal{}, false
+}
+
+func parseObject(s string) (acl.Object, bool) {
+	s = strings.TrimSpace(s)
+	d, sec, _ := strings.Cut(s, "#")
+	if d == "" {
+		return acl.Object{}, false
+	}
+	return acl.Object{Doc: d, Section: sec}, true
+}
+
+func (s *Server) adminGrant(w http.ResponseWriter, r *http.Request, rc reqCtx) {
+	who, ok1 := parsePrincipal(r.FormValue("who"))
+	obj, ok2 := parseObject(r.FormValue("obj"))
+	if !ok1 || !ok2 {
+		s.fail(w, r, app.ErrBadRequest)
+		return
+	}
+	var p acl.Perm
+	if r.FormValue("r") == "1" {
+		p |= acl.Read
+	}
+	if r.FormValue("w") == "1" {
+		p |= acl.Write
+	}
+	if r.FormValue("x") == "1" {
+		p |= acl.Ref
+	}
+	if err := s.a.Grant(rc.c, rc.sess.UserID, who, obj, p); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, "/w/system:acl#h-grants", "done")
+}
+
+func (s *Server) adminTag(w http.ResponseWriter, r *http.Request, rc reqCtx) {
+	if err := s.a.DecideTag(rc.c, rc.sess.UserID, r.FormValue("doc"), r.FormValue("tag"), r.FormValue("approve") == "1"); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, "/w/system:acl#h-tag-requests", "done")
+}

@@ -1,0 +1,185 @@
+{{define "header"}}
+<header class="mb-page-header" aria-label="페이지 헤더">
+  <p class="mb-crumbs">
+    <span class="mb-type">{{.Header.TypeName}}</span>
+    {{if .Header.MainCategory.Text}} · 주 분류: {{template "link" .Header.MainCategory}}{{end}}
+    {{if .Header.Categories}} · 분류: {{range $i, $c := .Header.Categories}}{{if $i}}, {{end}}{{template "link" $c}}{{end}}{{end}}
+  </p>
+  <h1>{{.Header.Title}}</h1>
+  {{if .Header.Tags}}<ul class="mb-tags" aria-label="태그">{{range .Header.Tags}}<li><a href="/search?q={{.}}">#{{.}}</a></li>{{end}}</ul>{{end}}
+  <div class="mb-header-cols">
+    {{if .Header.TOC}}<div class="mb-header-toc">{{safe .Header.TOC}}</div>{{end}}
+    {{if .Header.GraphList}}
+    <details class="mb-graph" open>
+      <summary>링크 그래프</summary>
+      {{safe .Header.Graph}}
+      <ol class="mb-graph-list">{{range .Header.GraphList}}<li>{{.Dir}} <a href="{{.Href}}">{{.Text}}</a> <small>{{.Weight}}</small></li>{{end}}</ol>
+    </details>
+    {{end}}
+  </div>
+</header>
+{{end}}
+
+{{define "link"}}{{if .Href}}<a href="{{.Href}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{end}}
+
+{{define "doc"}}
+{{with .Data}}
+{{if .OldRev}}<p class="mb-flash">예전 판(r{{.Rev.Rev}})을 보고 있습니다. <a href="{{dochref .Info.ID}}">최신 판 보기</a></p>{{end}}
+{{if not .Info.Type.IsACL}}{{template "header" .}}{{end}}
+
+<nav class="mb-actions" aria-label="문서 작업">
+  {{if .CanEdit}}<a href="{{dochref .Info.ID}}?action=edit">{{if .Info.Type.IsThread}}헤드 편집{{else}}편집{{end}}</a>{{end}}
+  <a href="{{dochref .Info.ID}}?action=history">역사 (r{{.Info.Rev}})</a>
+  {{if .Sub}}<a href="{{dochref .Info.ID}}">원본 스레드로</a>{{end}}
+  {{if .CanPurge}}<form method="post" action="{{dochref .Info.ID}}?action=purge" class="mb-inline mb-confirm" data-confirm="문서를 파기하면 본문·글·첨부가 영구히 복호화 불가능해집니다. 계속할까요?"><button type="submit" class="mb-danger">파기</button></form>{{end}}
+</nav>
+
+{{if .Info.Type.IsThread}}
+  {{if .Sub}}<p class="mb-flash">서브스레드 <strong>{{.Sub}}</strong> — 원본 스레드와 서로의 글이 숨겨집니다(인덱스는 공유).</p>{{end}}
+  <article class="mb-article mb-head" id="head" aria-label="헤드">
+    <header><span class="mb-idx">&lt;&lt;#0&gt;&gt;</span> {{.Info.Creator}} · {{fmtTime .Info.Created}}</header>
+    <div class="mb-body">{{safe .BodyHTML}}</div>
+    {{if .Info.Type.IsCategory}}
+      <h2>소속 문서 ({{len .Members}})</h2>
+      {{if .Members}}<ul class="mb-columns">{{range .Members}}<li>{{template "link" .}}</li>{{end}}</ul>{{else}}<p class="mb-muted">아직 없습니다.</p>{{end}}
+    {{end}}
+    {{if .HeadSubs}}<p class="mb-subs">저도 궁금해요: {{range .HeadSubs}}<a href="{{.Href}}">{{.Text}}</a> {{end}}</p>{{end}}
+  </article>
+
+  {{if .Info.Type.IsWorkspace}}{{template "files" .}}{{end}}
+
+  {{if .CanPost}}{{template "postform" .}}{{end}}
+
+  {{if .Info.Type.IsCategory}}
+  <section aria-label="분류 변경 로그">
+    {{range .CatLog}}
+    <article class="mb-article mb-system"><header>{{fmtTime .Time}} · {{.By}}</header>{{template "link" .Doc}} 문서가 이 분류에 {{if .Added}}추가{{else}}제외{{end}}되었습니다.</article>
+    {{else}}<p class="mb-muted">분류 변경 기록이 없습니다.</p>{{end}}
+  </section>
+  {{end}}
+
+  {{range .Thread}}
+  <article class="mb-article{{if .IsEdit}} mb-edit{{end}}" id="a{{.Seq}}">
+    <header>
+      <a class="mb-idx" href="#a{{.Seq}}">{{.Index}}</a> {{template "link" .Author}} · {{fmtTime .Time}}
+      {{if .Edits}}<small>· 편집 {{.Edits}}회</small>{{end}}{{if .Replies}}<small>· 답장 {{.Replies}}</small>{{end}}
+    </header>
+    <div class="mb-body">{{safe .HTML}}</div>
+    {{if .Subthreads}}<p class="mb-subs">저도 궁금해요: {{range .Subthreads}}<a href="{{.Href}}">{{.Text}}</a> {{end}}</p>{{end}}
+    {{if and $.Data.CanPost .Normal}}
+    <details class="mb-reply"><summary>답장 · 편집 · 저도 궁금해요</summary>{{template "postform-target" (pair $.Data .TargetN)}}</details>
+    {{end}}
+  </article>
+  {{end}}
+{{else if .Info.Type.IsACL}}
+  {{template "aclpage" $}}
+{{else}}
+  <article class="mb-body mb-doc">{{safe .BodyHTML}}</article>
+{{end}}
+{{end}}
+{{end}}
+
+{{define "postform"}}
+<form method="post" action="{{dochref .Info.ID}}?action=post" class="mb-form mb-post">
+  <input type="hidden" name="kind" value="normal">
+  <input type="hidden" name="sub" value="{{.Sub}}">
+  <label>새 글 <textarea name="content" rows="5" required data-editor="article"></textarea></label>
+  <button type="submit">게시</button>
+</form>
+{{end}}
+
+{{define "postform-target"}}
+<form method="post" action="{{dochref .A.Info.ID}}?action=post" class="mb-form">
+  <input type="hidden" name="target" value="{{.B}}">
+  <input type="hidden" name="sub" value="{{.A.Sub}}">
+  <fieldset><legend>방식</legend>
+    <label><input type="radio" name="kind" value="reply" checked> 답장</label>
+    <label><input type="radio" name="kind" value="edit"> 편집(작성자만)</label>
+    <label><input type="radio" name="kind" value="subthread"> 저도 궁금해요(서브스레드) <input name="subid" pattern="[A-Za-z0-9_.\-]{1,64}" placeholder="서브스레드 ID"></label>
+  </fieldset>
+  <textarea name="content" rows="4" required></textarea>
+  <button type="submit">게시</button>
+</form>
+{{end}}
+
+{{define "files"}}
+<section class="mb-files" aria-labelledby="files">
+  <h2 id="files">파일 저장소</h2>
+  {{if .Files}}
+  <table>
+    <thead><tr><th>파일</th>{{range .FileTags}}<th>{{.}}</th>{{end}}<th></th></tr></thead>
+    <tbody>
+    {{range $f := .Files}}
+      <tr><td>{{$f.Name}}</td>
+      {{range $t := $.FileTags}}<td>{{with index $f.Tags $t}}<a href="{{filehref $.Info.ID $f.Name $t}}">{{bytes .Size}}</a> <small>{{.Author}} · {{fmtTime .Time}}</small>{{else}}—{{end}}</td>{{end}}
+      <td>{{if $.CanEdit}}<form method="post" action="{{dochref $.Info.ID}}?action=rebase" class="mb-inline"><input type="hidden" name="name" value="{{$f.Name}}"><button type="submit" title="base 를 latest 로 덮어쓰기">rebase</button></form>{{end}}</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}<p class="mb-muted">아직 파일이 없습니다. 처음 올린 파일이 base(최초 상태)가 됩니다.</p>{{end}}
+  {{if .CanEdit}}
+  <form method="post" action="{{dochref .Info.ID}}?action=upload" enctype="multipart/form-data" class="mb-form mb-row">
+    <label>파일 <input type="file" name="file" required></label>
+    <label>태그 <select name="tag">{{range .FileTags}}{{if ne . "base"}}<option>{{.}}</option>{{end}}{{end}}</select></label>
+    <button type="submit">올리기</button>
+  </form>
+  <form method="post" action="{{dochref .Info.ID}}?action=tag-request" class="mb-form mb-row">
+    <label>새 태그 요청(관리자 승인) <input name="tag" pattern="[a-z0-9][a-z0-9._\-]{0,63}" required></label>
+    <button type="submit">요청</button>
+  </form>
+  {{end}}
+  {{range .TagReqs}}{{if not .Decided}}<p class="mb-muted">승인 대기 중인 태그: {{.Tag}} ({{.By}})</p>{{end}}{{end}}
+</section>
+{{end}}
+
+{{define "edit"}}
+{{with .Data}}
+<h1>{{if .New}}새 문서{{else}}편집: {{.ID}}{{end}}</h1>
+<form method="post" action="{{if .New}}/new{{else}}{{dochref .ID}}?action=edit{{end}}" class="mb-form mb-editor-form">
+  {{if .New}}
+  <label>문서 ID(제목 경로) <input name="id" value="{{.ID}}" required maxlength="200"></label>
+  <label>형식 <select name="type">
+    <option value="1">참고자료(위키 문서)</option><option value="2">포럼 스레드</option>
+    <option value="3">워크스페이스</option><option value="4">주 분류</option></select></label>
+  {{else}}<input type="hidden" name="base" value="{{.BaseRev}}">{{end}}
+  <label>제목 <input name="title" value="{{.Meta.Title}}" maxlength="200"></label>
+  <label>태그 <small>(쉼표로 구분)</small> <input name="tags" value="{{join .Meta.Tags ", "}}"></label>
+  <label>주 분류 <small>(type 4 문서 ID)</small> <input name="main" value="{{.Meta.MainCategory}}"></label>
+  <label>일반 분류 <small>(쉼표로 구분)</small> <input name="cats" value="{{join .Meta.Categories ", "}}"></label>
+  <label><input type="checkbox" name="toc" value="1" {{if .ShowTOC}}checked{{end}}> 목차 표시</label>
+  <div class="mb-editor" data-preview="{{if .New}}/api/preview?doc={{else}}/api/preview?doc={{.ID}}{{end}}">
+    <label>본문 <small>(문법: <a href="/w/도움말:문법">도움말</a>)</small>
+      <textarea name="content" rows="24" data-editor="doc" spellcheck="false">{{.Content}}</textarea></label>
+  </div>
+  {{if not .New}}<label>편집 요약 <input name="comment" maxlength="200"></label>{{end}}
+  <button type="submit">저장</button>
+</form>
+{{end}}
+{{end}}
+
+{{define "history"}}
+{{with .Data}}
+<h1>역사: {{.ID}}</h1>
+<table>
+  <thead><tr><th>판</th><th>작성자</th><th>시각</th><th>요약</th></tr></thead>
+  <tbody>{{range .Revs}}<tr><td><a href="{{dochref $.Data.ID}}?rev={{.Rev}}">r{{.Rev}}</a></td><td>{{.Author}}</td><td>{{fmtTime .Time}}</td><td>{{.Comment}}</td></tr>{{end}}</tbody>
+</table>
+{{end}}
+{{end}}
+
+{{define "list"}}
+{{with .Data}}
+<h1>{{.Heading}}</h1>
+{{if .Docs}}
+<table>
+  <thead><tr><th>문서</th><th>형식</th><th>수정</th><th>편집자</th></tr></thead>
+  <tbody>{{range .Docs}}<tr><td><a href="{{dochref .ID}}">{{.ID}}</a>{{if ne .Meta.Title .ID}} <small>{{.Meta.Title}}</small>{{end}}</td><td>{{.Type.Korean}}</td><td>{{fmtTime .Updated}}</td><td>{{.Editor}}</td></tr>{{end}}</tbody>
+</table>
+{{else}}<p class="mb-muted">표시할 문서가 없습니다.</p>{{end}}
+{{if .Missing}}<p>문서 <strong>{{.Missing}}</strong> 이(가) 없습니다.{{if $.CanCreate}} <a href="/new?id={{.Missing}}">만들기</a>{{end}}</p>{{end}}
+{{end}}
+{{end}}
+
+{{define "error"}}
+<section class="mb-card"><h1>{{.Title}}</h1><p>{{.Data}}</p><p><a href="/">처음으로</a></p></section>
+{{end}}

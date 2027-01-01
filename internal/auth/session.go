@@ -19,7 +19,12 @@ const (
 	ScopeEnrollment Scope = iota + 1
 	// ScopeFull: 키 파일 로그인. 모든 서비스 이용 가능.
 	ScopeFull
+	// ScopePending2FA: 1차 인증은 끝났고 WebAuthn 2차 인증을 기다리는 상태. Next 가 통과 후 범위.
+	ScopePending2FA
 )
+
+// PendingTimeout 은 2차 인증 대기 세션 수명.
+var PendingTimeout = 3 * time.Minute
 
 // 세션 수명 정책.
 var (
@@ -33,6 +38,7 @@ type Session struct {
 	UserID   string
 	KeyID    string
 	Scope    Scope
+	Next     Scope // ScopePending2FA 일 때 2차 인증 후 부여할 범위
 	Created  time.Time
 	LastSeen time.Time
 }
@@ -71,6 +77,27 @@ func (s *SessionStore) Create(userID, keyID string, scope Scope) string {
 	return tok
 }
 
+// CreatePending 은 2차 인증 대기 세션을 만든다.
+func (s *SessionStore) CreatePending(userID, keyID string, next Scope) string {
+	tok := s.Create(userID, keyID, ScopePending2FA)
+	s.mu.Lock()
+	s.m[s.id(tok)].Next = next
+	s.mu.Unlock()
+	return tok
+}
+
+// Upgrade 는 2차 인증을 통과한 대기 세션을 폐기하고 새 토큰으로 정식 세션을 만든다(세션 고정 방지).
+func (s *SessionStore) Upgrade(token string) (string, Session, bool) {
+	ss, ok := s.Get(token)
+	if !ok || ss.Scope != ScopePending2FA {
+		return "", Session{}, false
+	}
+	s.Delete(token)
+	nt := s.Create(ss.UserID, ss.KeyID, ss.Next)
+	ns, _ := s.Get(nt)
+	return nt, ns, true
+}
+
 // Get 은 유효한 세션을 반환하고 LastSeen 을 갱신한다.
 func (s *SessionStore) Get(token string) (Session, bool) {
 	if len(token) != 43 {
@@ -84,16 +111,42 @@ func (s *SessionStore) Get(token string) (Session, bool) {
 	if !ok {
 		return Session{}, false
 	}
-	limit := AbsoluteTimeout
-	if ss.Scope == ScopeEnrollment {
-		limit = EnrollmentTimeout
-	}
-	if now.Sub(ss.LastSeen) > IdleTimeout || now.Sub(ss.Created) > limit {
+	if s.expired(ss, now) {
 		delete(s.m, id)
 		return Session{}, false
 	}
 	ss.LastSeen = now
 	return *ss, true
+}
+
+func (s *SessionStore) expired(ss *Session, now time.Time) bool {
+	limit := AbsoluteTimeout
+	switch ss.Scope {
+	case ScopeEnrollment:
+		limit = EnrollmentTimeout
+	case ScopePending2FA:
+		limit = PendingTimeout
+	}
+	return now.Sub(ss.LastSeen) > IdleTimeout || now.Sub(ss.Created) > limit
+}
+
+// GC 는 만료된 세션을 지운다. 서버의 주기 작업에서 호출한다.
+func (s *SessionStore) GC() {
+	now := s.now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, ss := range s.m {
+		if s.expired(ss, now) {
+			delete(s.m, id)
+		}
+	}
+}
+
+// Len 은 현재 세션 수(모니터링용).
+func (s *SessionStore) Len() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.m)
 }
 
 // Delete 는 로그아웃.

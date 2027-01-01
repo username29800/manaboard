@@ -43,4 +43,15 @@ func TestPolicy(t *testing.T) {
 	if _, err := h.Hash("열다섯글자이상의한국어비밀번호문장"); err != nil {
 		t.Fatalf("multibyte password rejected: %v", err)
 	}
+	for _, bad := range []string{"aaaaaaaaaaaaaaaa", "abcabcabcabcabcabc", "123456789012345", "qwertyuiopasdfgh", "password12345678", "Password!!!!!!!!"} {
+		if CheckPolicy(bad) == nil {
+			t.Errorf("weak password %q accepted", bad)
+		}
+	}
+	if CheckPolicyFor("alice", "my name is alice and this is long") == nil {
+		t.Error("password containing user id accepted")
+	}
+	if CheckPolicy("correct horse battery staple") != nil {
+		t.Error("passphrase rejected")
+	}
 }

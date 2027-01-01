@@ -1,0 +1,59 @@
+# CI: 서드파티 액션을 쓰지 않는다(공급망 최소화). 저장소 체크아웃과 Go 설치도 셸 단계에서 직접 수행하며,
+# Go 툴체인은 go.dev 가 공개하는 SHA-256 과 대조해 검증한다.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  GO_VERSION: go1.27.5
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout (git only)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q src && cd src
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth=1 origin "${GITHUB_SHA}"
+          git checkout -q FETCH_HEAD
+
+      - name: Install Go (checksum verified)
+        run: |
+          set -eu
+          file="${GO_VERSION}.linux-amd64.tar.gz"
+          want=$(curl -fsSL "https://go.dev/dl/?mode=json&include=all" \
+            | python3 -c "import json,sys; f=[x for r in json.load(sys.stdin) for x in r['files'] if x['filename']=='$file']; print(f[0]['sha256'])")
+          curl -fsSLo "/tmp/$file" "https://go.dev/dl/$file"
+          echo "$want  /tmp/$file" | sha256sum -c -
+          sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf "/tmp/$file"
+          echo "/usr/local/go/bin" >> "$GITHUB_PATH"
+
+      - name: Check (deps, gofmt, vet, tests)
+        working-directory: src
+        run: ./scripts/dev.sh check
+
+      - name: Race detector
+        working-directory: src
+        run: ./scripts/dev.sh test-race
+
+      - name: Fuzz (short)
+        working-directory: src
+        run: ./scripts/dev.sh fuzz -fuzztime 15s
+
+      - name: Reproducible build
+        working-directory: src
+        run: |
+          ./scripts/dev.sh dist > /dev/null
+          cp dist/SHA256SUMS /tmp/sums1
+          ./scripts/dev.sh dist > /dev/null
+          diff -u /tmp/sums1 dist/SHA256SUMS
+          cat dist/SHA256SUMS

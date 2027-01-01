@@ -68,7 +68,7 @@ func (a *Authenticator) Issue(userID, keyID string) (*Challenge, error) {
 	c.ID = base64.RawURLEncoding.EncodeToString(c.nonce[:])
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.gcLocked()
+	// 정리는 주기적 GC 가 담당한다(발급마다 전체를 훑지 않음). 가득 차면 거부.
 	if len(a.pending) >= maxPending {
 		return nil, ErrAuthFailed
 	}
@@ -97,7 +97,10 @@ func (a *Authenticator) Verify(challengeID string, sig []byte) (userID, keyID st
 	return c.UserID, c.KeyID, nil
 }
 
-func (a *Authenticator) gcLocked() {
+// GC 는 만료된 챌린지를 지운다. 서버의 주기 작업에서 호출한다.
+func (a *Authenticator) GC() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	now := a.now()
 	for id, c := range a.pending {
 		if now.After(c.Expires) {

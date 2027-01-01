@@ -1,0 +1,2 @@
+go test fuzz v1
+string("<mAth>\xf2\xc40\x89\xb2</mAth")

@@ -16,7 +16,7 @@ func newRegistry(t *testing.T) *Registry {
 		t.Fatal(err)
 	}
 	h.Iterations = 100_000
-	r, err := NewRegistry(h)
+	r, err := NewRegistry(h, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestAccountLifecycleAndLogin(t *testing.T) {
 	if reg.CheckBackupPassword("alice", pw) == nil {
 		t.Fatal("pending account logged in before approval")
 	}
-	if err := reg.Approve("alice"); err != nil {
+	if err := reg.Approve("alice", "test"); err != nil {
 		t.Fatal(err)
 	}
 	if err := reg.CheckBackupPassword("alice", pw); err != nil {
@@ -87,7 +87,7 @@ func TestAccountLifecycleAndLogin(t *testing.T) {
 func TestKeyLimit(t *testing.T) {
 	reg := newRegistry(t)
 	reg.Register("bob", "backup password long enough")
-	reg.Approve("bob")
+	reg.Approve("bob", "test")
 	for i := range MaxKeysPerAccount + 1 {
 		k, _ := hybridsig.Generate()
 		_, err := reg.AddKey("bob", k.Public(), "")

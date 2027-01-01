@@ -1,0 +1,101 @@
+{{define "aclpage"}}
+{{with .Admin}}
+<h1>ACL 시스템 데이터</h1>
+<p class="mb-muted">이 문서 자체가 권한·문서·사용자 관리 화면이자 데이터입니다. 각 단락은 독립적으로 권한이 부여되며, 단락을 읽을 권한이 없으면 보이지 않습니다.
+권한 비트: <code>r</code> 읽기, <code>w</code> 쓰기, <code>x</code> 참조. 누구도 자신이 가진 것보다 큰 권한을 줄 수 없습니다.</p>
+
+{{if .Pending.Visible}}
+<section id="h-new-accounts" aria-labelledby="s1">
+  <h2 id="s1">신규 계정</h2>
+  {{range .Pending.Items}}
+  <div class="mb-row">
+    <strong>{{.ID}}</strong> <small>신청 {{fmtTime .Created}}</small>
+    {{if $.Admin.Pending.Writable}}
+    <form method="post" action="/admin/account" class="mb-inline"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="op" value="approve"><button type="submit">승인</button></form>
+    <form method="post" action="/admin/account" class="mb-inline"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="op" value="reject"><button type="submit" class="mb-danger">거절(신청 정보 파기)</button></form>
+    {{end}}
+  </div>
+  {{else}}<p class="mb-muted">승인 대기 중인 신청이 없습니다.</p>{{end}}
+</section>
+{{end}}
+
+{{if .Users.Visible}}
+<section id="h-users" aria-labelledby="s2">
+  <h2 id="s2">사용자</h2>
+  <table>
+    <thead><tr><th>ID</th><th>상태</th><th>키 파일</th><th>보안 키</th><th>가입</th><th></th></tr></thead>
+    <tbody>
+    {{range .Users.Items}}
+    <tr><td>{{.ID}}</td><td>{{.Status}}</td><td>{{len .Keys}}</td><td>{{len .WebAuthn}}</td><td>{{fmtTime .Created}}</td>
+      <td>{{if $.Admin.Users.Writable}}
+        {{if eq .Status.String "active"}}<form method="post" action="/admin/account" class="mb-inline"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="op" value="suspend"><button type="submit">정지</button></form>{{end}}
+        {{if eq .Status.String "suspended"}}<form method="post" action="/admin/account" class="mb-inline"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="op" value="reinstate"><button type="submit">복구</button></form>{{end}}
+        <form method="post" action="/admin/account" class="mb-inline mb-confirm" data-confirm="계정 {{.ID}} 을(를) 삭제하고 인증 정보를 파기합니다. 계속할까요?"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="op" value="delete"><button type="submit" class="mb-danger">삭제</button></form>
+      {{end}}</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}
+
+{{if .Documents.Visible}}
+<section id="h-documents" aria-labelledby="s3">
+  <h2 id="s3">문서</h2>
+  <table>
+    <thead><tr><th>문서</th><th>형식</th><th>만든 사람</th><th>최근 수정</th></tr></thead>
+    <tbody>{{range .Documents.Items}}<tr><td><a href="{{dochref .ID}}">{{.ID}}</a></td><td>{{.Type.Korean}}</td><td>{{.Creator}}</td><td>{{fmtTime .Updated}}</td></tr>{{end}}</tbody>
+  </table>
+</section>
+{{end}}
+
+{{if .Grants.Visible}}
+<section id="h-grants" aria-labelledby="s4">
+  <h2 id="s4">권한</h2>
+  <p class="mb-muted">주체: <code>user:아이디</code> 또는 <code>doc:문서ID</code> (<code>*</code> = 전체). 객체: 문서 ID, <code>user:아이디</code>, <code>system:acl</code>, <code>system:create</code>(문서 생성 권한) 등. 단락은 <code>#단락ID</code>. 문서 안의 실효 권한 = 문서의 권한 ∧ 열람자의 권한.</p>
+  {{if .Grants.Writable}}
+  <form method="post" action="/admin/grant" class="mb-form mb-row">
+    <label>주체 <input name="who" required placeholder="user:alice"></label>
+    <label>객체 <input name="obj" required placeholder="문서ID#단락"></label>
+    <label><input type="checkbox" name="r" value="1"> r</label>
+    <label><input type="checkbox" name="w" value="1"> w</label>
+    <label><input type="checkbox" name="x" value="1"> x</label>
+    <button type="submit">설정</button>
+  </form>
+  {{end}}
+  <table>
+    <thead><tr><th>객체</th><th>단락</th><th>주체</th><th>권한</th></tr></thead>
+    <tbody>{{range .Grants.Items}}<tr><td>{{.Obj.Doc}}</td><td>{{.Obj.Section}}</td><td>{{principal .Who}}</td><td><code>{{.Perm}}</code></td></tr>{{end}}</tbody>
+  </table>
+  <p class="mb-muted">관리자(모든 권한): {{range .Admins}}{{.}} {{end}}</p>
+</section>
+{{end}}
+
+{{if .Tags.Visible}}
+<section id="h-tag-requests" aria-labelledby="s5">
+  <h2 id="s5">태그 요청</h2>
+  {{range $doc, $reqs := .Tags.Items}}{{range $reqs}}
+  <div class="mb-row"><a href="{{dochref $doc}}">{{$doc}}</a> · <code>{{.Tag}}</code> · {{.By}}
+    {{if $.Admin.Tags.Writable}}
+    <form method="post" action="/admin/tag" class="mb-inline"><input type="hidden" name="doc" value="{{$doc}}"><input type="hidden" name="tag" value="{{.Tag}}"><input type="hidden" name="approve" value="1"><button type="submit">승인</button></form>
+    <form method="post" action="/admin/tag" class="mb-inline"><input type="hidden" name="doc" value="{{$doc}}"><input type="hidden" name="tag" value="{{.Tag}}"><input type="hidden" name="approve" value="0"><button type="submit" class="mb-danger">거절</button></form>
+    {{end}}</div>
+  {{end}}{{else}}<p class="mb-muted">대기 중인 요청이 없습니다.</p>{{end}}
+</section>
+{{end}}
+
+{{if .Audit.Visible}}
+<section id="h-audit" aria-labelledby="s6">
+  <h2 id="s6">감사 기록 <small>(최근 3개월, 최대 200건 · 조회도 기록됨)</small></h2>
+  <form method="get" action="/w/system:acl" class="mb-form mb-row">
+    <label>사용자 <input name="actor" value="{{.AuditActor}}"></label>
+    <label>동작 <input name="action" value="{{.AuditAction}}" placeholder="login, doc.read …"></label>
+    <button type="submit">조회</button>
+  </form>
+  <table class="mb-compact">
+    <thead><tr><th>시각</th><th>사용자</th><th>동작</th><th>대상</th><th>결과</th><th>네트워크</th></tr></thead>
+    <tbody>{{range .Audit.Items}}<tr><td>{{fmtTime .Time}}</td><td>{{.Actor}}</td><td>{{.Action}}</td><td>{{.Target}} {{.Detail}}</td><td>{{.Result}}</td><td>{{.Net}}</td></tr>{{end}}</tbody>
+  </table>
+</section>
+{{end}}
+{{end}}
+{{end}}

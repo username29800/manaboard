@@ -1,0 +1,2 @@
+go test fuzz v1
+string("-----BEGIN MANABOARD KEY FILE-----END MANABOARD KEY FILE-----")

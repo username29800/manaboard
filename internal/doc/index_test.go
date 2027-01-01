@@ -34,3 +34,20 @@ func TestParseIndexRejects(t *testing.T) {
 		}
 	}
 }
+
+func FuzzParseIndex(f *testing.F) {
+	for _, s := range []string{"<<#0>>", "<Re<#main:3>#2>", "<Ed<#7>#1>", "<Th:q2#<Ref-main:5>#3>", "<<#", "<Th:"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		idx, err := ParseIndex(s)
+		if err != nil {
+			return
+		}
+		// 해석에 성공하면 정규 표기로 왕복해야 한다.
+		again, err := ParseIndex(idx.String())
+		if err != nil || again != idx {
+			t.Fatalf("round trip failed for %q: %+v vs %+v (%v)", s, idx, again, err)
+		}
+	})
+}

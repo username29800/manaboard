@@ -23,3 +23,8 @@ coverage.*
 .idea/
 *.swp
 .DS_Store
+
+# 키 순환 중간 산출물 (이전 epoch 로 암호화됨)
+*.pre-rotate-*
+*.rotating
+*.tmp

@@ -1,0 +1,49 @@
+{{define "login"}}
+<section class="mb-card" aria-labelledby="t">
+  <h1 id="t">키 파일 로그인</h1>
+  <form id="login-form" class="mb-form">
+    <label>사용자 ID <input id="user" name="user" autocomplete="username" required pattern="[a-z0-9][a-z0-9_\-]{2,31}"></label>
+    <label>키 파일 <input id="keyfile" type="file" accept=".mbkey" required></label>
+    <label>키 파일 패스프레이즈 <input id="passphrase" type="password" autocomplete="current-password" required></label>
+    <button type="submit">로그인</button>
+  </form>
+  <p id="status" role="status"></p>
+  <p class="mb-muted">키 파일이 없나요? <a href="/recover">백업 비밀번호로 로그인</a>해 마이페이지에서 새 키 파일을 받으세요. 계정이 없으면 <a href="/signup">가입 신청</a>.</p>
+</section>
+{{end}}
+
+{{define "signup"}}
+<section class="mb-card" aria-labelledby="t">
+  <h1 id="t">가입 신청</h1>
+  <p class="mb-muted">관리자가 승인하면 백업 비밀번호로 로그인해 키 파일을 받을 수 있습니다.</p>
+  <form method="post" action="/signup" class="mb-form">
+    <label>사용자 ID <small>(영문 소문자·숫자·_·-, 3~32자)</small>
+      <input name="user" autocomplete="username" required pattern="[a-z0-9][a-z0-9_\-]{2,31}"></label>
+    <label>백업 비밀번호 <small>(15자 이상, 문장형 권장)</small>
+      <input name="password" type="password" autocomplete="new-password" required minlength="15"></label>
+    <label>백업 비밀번호 확인 <input name="password2" type="password" autocomplete="new-password" required minlength="15"></label>
+    <button type="submit">신청</button>
+  </form>
+</section>
+{{end}}
+
+{{define "recover"}}
+<section class="mb-card" aria-labelledby="t">
+  <h1 id="t">백업 비밀번호 로그인</h1>
+  <p class="mb-muted">이 로그인으로는 마이페이지(키 파일 발급·폐기, 비밀번호 변경)만 쓸 수 있습니다.</p>
+  <form method="post" action="/recover" class="mb-form">
+    <label>사용자 ID <input name="user" autocomplete="username" required></label>
+    <label>백업 비밀번호 <input name="password" type="password" autocomplete="current-password" required></label>
+    <button type="submit">로그인</button>
+  </form>
+</section>
+{{end}}
+
+{{define "twofa"}}
+<section class="mb-card" aria-labelledby="t">
+  <h1 id="t">2차 인증</h1>
+  <p>등록한 보안 키(패스키)로 인증을 마쳐 주세요.</p>
+  <button type="button" id="wa-login">보안 키로 인증</button>
+  <p id="status" role="status"></p>
+</section>
+{{end}}

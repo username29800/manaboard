@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"manaboard/internal/crypto/hybridsig"
+	"manaboard/internal/crypto/passhash"
 	"manaboard/internal/crypto/seal"
 )
 
@@ -57,6 +58,10 @@ func aad(m Meta) []byte {
 
 // Create 는 새 키 쌍을 만들고 (키 파일 텍스트, 공개키)를 반환한다.
 func Create(serverID, userID string, passphrase []byte) (string, *hybridsig.PublicKey, error) {
+	// 키 파일이 유출되면 패스프레이즈만이 오프라인 대입 공격을 막는다. 백업 비밀번호와 같은 정책을 적용한다.
+	if err := passhash.CheckPolicyFor(userID, string(passphrase)); err != nil {
+		return "", nil, fmt.Errorf("keyfile: passphrase too weak: %w", err)
+	}
 	k, err := hybridsig.Generate()
 	if err != nil {
 		return "", nil, err
@@ -115,7 +120,8 @@ func armor(body []byte) string {
 
 func dearmor(text string) ([]byte, error) {
 	text = strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
-	if !strings.HasPrefix(text, header) || !strings.HasSuffix(text, footer) || len(text) > 64<<10 {
+	// 길이 검사를 먼저: 머리말과 꼬리말이 겹치는 입력에서 범위 초과가 나지 않게(퍼징으로 발견).
+	if len(text) < len(header)+len(footer) || len(text) > 64<<10 || !strings.HasPrefix(text, header) || !strings.HasSuffix(text, footer) {
 		return nil, ErrFormat
 	}
 	inner := strings.Join(strings.Fields(text[len(header):len(text)-len(footer)]), "")

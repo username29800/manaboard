@@ -29,3 +29,11 @@ func TestCreateOpen(t *testing.T) {
 		t.Fatal("tampered key file accepted")
 	}
 }
+
+func FuzzDearmor(f *testing.F) {
+	f.Add(header + "\neyJtZXRhIjp7fX0=\n" + footer)
+	f.Add("garbage")
+	f.Fuzz(func(t *testing.T, s string) {
+		dearmor(s) // 패닉이 없어야 한다
+	})
+}

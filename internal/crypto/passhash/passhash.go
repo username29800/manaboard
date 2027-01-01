@@ -53,8 +53,12 @@ func New(pepper []byte) (*Hasher, error) {
 	return &Hasher{pepper: append([]byte(nil), pepper...), Iterations: DefaultIterations}, nil
 }
 
-// CheckPolicy 는 길이만 검사한다(구성 규칙 강제는 NIST 가 비권장). 금지어 목록은 상위 계층에서.
-func CheckPolicy(pw string) error {
+// CheckPolicy 는 길이와 "추측하기 쉬운 형태"를 검사한다. 문자 종류 조합 강제는 하지 않는다
+// (NIST SP 800-63B-4 는 구성 규칙 강제를 비권장하고, 알려진 취약 값 차단을 요구한다).
+func CheckPolicy(pw string) error { return CheckPolicyFor("", pw) }
+
+// CheckPolicyFor 는 CheckPolicy 에 더해 사용자 ID 포함 여부를 검사한다.
+func CheckPolicyFor(userID, pw string) error {
 	if !utf8.ValidString(pw) {
 		return ErrPolicy
 	}
@@ -62,7 +66,69 @@ func CheckPolicy(pw string) error {
 	if n < MinLength || len(pw) > MaxLength {
 		return ErrPolicy
 	}
+	lower := strings.ToLower(pw)
+	if userID != "" && strings.Contains(lower, strings.ToLower(userID)) {
+		return ErrPolicy
+	}
+	if weak(lower) {
+		return ErrPolicy
+	}
 	return nil
+}
+
+// 알려진 취약 패턴의 핵심 조각. 비밀번호가 이 조각과 반복/순차 문자만으로 이뤄지면 거부한다.
+var weakWords = []string{
+	"password", "passw0rd", "qwerty", "asdfgh", "zxcvbn", "letmein", "welcome", "admin",
+	"iloveyou", "monkey", "dragon", "sunshine", "princess", "football", "baseball",
+	"manaboard", "changeme", "secret", "default", "master", "login", "abc", "qazwsx",
+}
+
+var keyboardRows = []string{"1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"}
+
+func keyboardAdjacent(a, b rune) bool {
+	for _, row := range keyboardRows {
+		i, j := strings.IndexRune(row, a), strings.IndexRune(row, b)
+		if i >= 0 && j >= 0 && (i-j == 1 || j-i == 1) {
+			return true
+		}
+	}
+	return false
+}
+
+func weak(s string) bool {
+	rs := []rune(s)
+	distinct := map[rune]bool{}
+	for _, r := range rs {
+		distinct[r] = true
+	}
+	if len(distinct) < 5 {
+		return true
+	}
+	// 짧은 단위의 반복 (예: "abcabcabcabcabc")
+	for unit := 1; unit <= len(rs)/2; unit++ {
+		if len(rs)%unit == 0 && strings.Repeat(string(rs[:unit]), len(rs)/unit) == s {
+			return true
+		}
+	}
+	// 키보드/숫자/알파벳 연속 (오름·내림차순 1 간격)이 전체의 대부분
+	seq := 0
+	for i := 1; i < len(rs); i++ {
+		if d := rs[i] - rs[i-1]; d == 1 || d == -1 || keyboardAdjacent(rs[i-1], rs[i]) {
+			seq++
+		}
+	}
+	if seq*10 >= (len(rs)-1)*8 {
+		return true
+	}
+	// 취약 단어를 제거하고 나면 숫자·기호만 남는 경우 (예: "password12345678")
+	rest := s
+	for _, w := range weakWords {
+		rest = strings.ReplaceAll(rest, w, "")
+	}
+	if rest != s && strings.Trim(rest, "0123456789!@#$%^&*()-_=+.,? ") == "" {
+		return true
+	}
+	return false
 }
 
 func (h *Hasher) derive(pw string, salt []byte, iter int) ([]byte, error) {

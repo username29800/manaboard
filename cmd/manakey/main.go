@@ -8,6 +8,7 @@
 //	manakey.generate(serverID, userID, passphrase) -> { keyFile, publicKey(base64), kid }
 //	manakey.inspect(keyFileText)                    -> { user, kid, server }
 //	manakey.sign(keyFileText, passphrase, messageB64) -> signatureB64
+//	manakey.verifyCheckpoint(checkpointJSON, serverPublicKeyB64) -> bool
 package main
 
 import (
@@ -17,6 +18,8 @@ import (
 	"syscall/js"
 
 	"manaboard/internal/auth"
+	"manaboard/internal/checkpoint"
+	"manaboard/internal/crypto/hybridsig"
 	"manaboard/internal/crypto/keyfile"
 )
 
@@ -25,6 +28,7 @@ func main() {
 	api.Set("generate", js.FuncOf(generate))
 	api.Set("inspect", js.FuncOf(inspect))
 	api.Set("sign", js.FuncOf(sign))
+	api.Set("verifyCheckpoint", js.FuncOf(verifyCheckpoint))
 	js.Global().Set("manakey", api)
 	select {}
 }
@@ -90,4 +94,24 @@ func sign(_ js.Value, args []js.Value) any {
 		return throw("sign failed")
 	}
 	return base64.StdEncoding.EncodeToString(sig)
+}
+
+// verifyCheckpoint 는 서버가 공개한 체크포인트의 하이브리드 서명을 검증한다.
+func verifyCheckpoint(_ js.Value, args []js.Value) any {
+	if len(args) != 2 {
+		return throw("verifyCheckpoint(checkpointJSON, publicKeyB64)")
+	}
+	var cp checkpoint.Signed
+	if json.Unmarshal([]byte(args[0].String()), &cp) != nil {
+		return false
+	}
+	raw, err := base64.StdEncoding.DecodeString(args[1].String())
+	if err != nil {
+		return false
+	}
+	pub, err := hybridsig.ParsePublicKey(raw)
+	if err != nil {
+		return false
+	}
+	return cp.Verify(pub) == nil
 }
