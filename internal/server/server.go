@@ -4,12 +4,16 @@ package server
 import (
 	"crypto/sha512"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"html/template"
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
+
+	"manaboard/internal/i18n"
 	"strconv"
 	"strings"
 	"sync"
@@ -29,30 +33,36 @@ type Config struct {
 	Static    fs.FS
 	Templates fs.FS
 	Logger    *slog.Logger
+	// PlainHTTP 는 개발 전용 루프백 http 제공(HSTS·upgrade-insecure-requests 를 빼야 화면이 뜬다).
+	PlainHTTP bool
+	// TrustedProxies 는 X-Forwarded-For 를 믿을 직접 연결 주소 대역.
+	TrustedProxies []netip.Prefix
 }
 
 // Server 는 HTTP 핸들러 묶음.
 type Server struct {
 	a     *app.App
 	cfg   Config
-	tmpl  *template.Template
+	tmpls map[string]*template.Template // 언어 → 템플릿 묶음("t" 함수가 그 언어 문구를 낸다)
 	sri   map[string]string
-	pages sync.Map // 화면 이름 → content 블록이 묶인 템플릿
+	pages sync.Map          // "언어/화면" → content 블록이 묶인 템플릿
+	jsMsg map[string]string // 언어 → 자바스크립트 문구(JSON)
 }
 
-// page 는 layout 의 content 블록을 화면 name 으로 묶은 템플릿을 (한 번만 만들어) 반환한다.
-func (s *Server) page(name string) (*template.Template, error) {
-	if t, ok := s.pages.Load(name); ok {
+// page 는 layout 의 content 블록을 화면 name 으로 묶은 템플릿을 (언어마다 한 번만 만들어) 반환한다.
+func (s *Server) page(lang, name string) (*template.Template, error) {
+	key := lang + "/" + name
+	if t, ok := s.pages.Load(key); ok {
 		return t.(*template.Template), nil
 	}
-	t, err := s.tmpl.Clone()
+	t, err := s.tmpls[lang].Clone()
 	if err != nil {
 		return nil, err
 	}
 	if _, err := t.New("content-binding").Parse(`{{define "content"}}{{template "` + name + `" .}}{{end}}`); err != nil {
 		return nil, err
 	}
-	s.pages.Store(name, t)
+	s.pages.Store(key, t)
 	return t, nil
 }
 
@@ -61,7 +71,7 @@ func New(a *app.App, cfg Config) (*Server, error) {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
-	s := &Server{a: a, cfg: cfg, sri: map[string]string{}}
+	s := &Server{a: a, cfg: cfg, sri: map[string]string{}, tmpls: map[string]*template.Template{}, jsMsg: map[string]string{}}
 	err := fs.WalkDir(cfg.Static, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -89,15 +99,39 @@ func New(a *app.App, cfg Config) (*Server, error) {
 			}
 			return s
 		},
-		"b64":       func(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) },
-		"bytes":     humanBytes,
+		"b64":   func(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) },
+		"bytes": humanBytes,
+		"limit": func(n any, unlimited string) string {
+			switch v := n.(type) {
+			case int:
+				if v < 0 {
+					return unlimited
+				}
+				return strconv.Itoa(v)
+			case int64:
+				if v < 0 {
+					return unlimited
+				}
+				return humanBytes(v)
+			}
+			return ""
+		},
 		"join":      strings.Join,
 		"pair":      func(a, b any) any { return struct{ A, B any }{a, b} },
 		"principal": principalString,
+		"add":       func(a, b int) int { return a + b },
+		"sub":       func(a, b int) int { return a - b },
 	}
-	s.tmpl, err = template.New("").Funcs(funcs).ParseFS(cfg.Templates, "*.html")
-	if err != nil {
-		return nil, err
+	for _, lang := range i18n.Languages {
+		funcs["t"] = func(key string, args ...any) string { return i18n.T(lang, key, args...) }
+		funcs["lang"] = func() string { return lang }
+		t, err := template.New("").Funcs(funcs).ParseFS(cfg.Templates, "*.html")
+		if err != nil {
+			return nil, err
+		}
+		s.tmpls[lang] = t
+		b, _ := json.Marshal(i18n.Prefix(lang, "js."))
+		s.jsMsg[lang] = string(b)
 	}
 	return s, nil
 }
@@ -131,8 +165,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /signup", s.signup)
 	mux.HandleFunc("GET /recover", s.recoverPage)
 	mux.HandleFunc("POST /recover", s.recover)
+	mux.HandleFunc("POST /recover/code", s.recoverCode)
 	mux.HandleFunc("GET /2fa", s.twofaPage)
 	mux.HandleFunc("POST /logout", s.logout)
+	mux.HandleFunc("POST /lang", s.setLang)
 	mux.HandleFunc("POST /api/auth/challenge", s.apiChallenge)
 	mux.HandleFunc("POST /api/auth/verify", s.apiVerify)
 	mux.HandleFunc("GET /api/auth/webauthn", s.apiWALoginBegin)
@@ -145,6 +181,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /me/keys/revoke", s.me(s.meRevokeKey))
 	mux.HandleFunc("POST /me/webauthn/remove", s.me(s.meRemoveWA))
 	mux.HandleFunc("POST /me/delete", s.me(s.meDelete))
+	mux.HandleFunc("POST /me/sessions", s.me(s.meSessions))
 	mux.HandleFunc("POST /api/me/keys", s.me(s.apiAddKey))
 	mux.HandleFunc("GET /api/me/webauthn", s.me(s.apiWARegisterBegin))
 	mux.HandleFunc("POST /api/me/webauthn", s.me(s.apiWARegisterFinish))
@@ -162,11 +199,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/account", s.full(s.adminAccount))
 	mux.HandleFunc("POST /admin/grant", s.full(s.adminGrant))
 	mux.HandleFunc("POST /admin/tag", s.full(s.adminTag))
+	mux.HandleFunc("POST /admin/recovery", s.full(s.adminRecovery))
+	mux.HandleFunc("POST /admin/invite", s.full(s.adminInvite))
+	mux.HandleFunc("GET /inbox", s.full(s.inboxPage))
+	mux.HandleFunc("POST /inbox/read", s.full(s.inboxRead))
 
 	var h http.Handler = mux
 	h = limitBody(h)
 	h = sameOrigin(h)
-	h = securityHeaders(s.cfg.Dev, h)
+	h = securityHeaders(s.cfg.Dev, s.cfg.PlainHTTP, h)
 	h = accessLog(s.cfg.Logger, h)
 	return h
 }
@@ -229,7 +270,7 @@ func (s *Server) full(h handler) http.HandlerFunc {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}
-		h(w, r, reqCtx{tok, ss, app.Client{IP: clientIP(r)}})
+		h(w, r, reqCtx{tok, ss, s.client(r)})
 	}
 }
 
@@ -245,7 +286,7 @@ func (s *Server) me(h handler) http.HandlerFunc {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}
-		h(w, r, reqCtx{tok, ss, app.Client{IP: clientIP(r)}})
+		h(w, r, reqCtx{tok, ss, s.client(r)})
 	}
 }
 
@@ -259,29 +300,24 @@ type view struct {
 	Full      bool
 	CanCreate bool
 	CanAdmin  bool
+	Unread    int
 	Flash     string
 	Error     string
 	Query     string
 	Data      any
 	Admin     any
+	Lang      string
+	Languages []string
+	LangNames map[string]string
+	JSMsg     string // 자바스크립트 문구(JSON, data 속성으로 넘긴다)
+	Path      string // 언어 바꾼 뒤 돌아올 경로
 }
 
-// 리다이렉트 후 표시할 메시지(코드 → 문구). 질의 문자열의 임의 문구를 그대로 반영하지 않는다.
-var flashes = map[string]string{
-	"signup":     "가입 신청이 접수되었습니다. 관리자 승인 후 백업 비밀번호로 로그인해 키 파일을 받으세요.",
-	"saved":      "저장했습니다.",
-	"posted":     "게시했습니다.",
-	"uploaded":   "파일을 올렸습니다.",
-	"rebased":    "base 를 latest 로 덮어썼습니다.",
-	"requested":  "태그를 요청했습니다. 관리자 승인을 기다립니다.",
-	"password":   "백업 비밀번호를 바꿨습니다. 다른 기기의 로그인은 모두 끊겼습니다.",
-	"revoked":    "키 파일을 폐기했습니다. 그 키로 로그인한 세션도 끊겼습니다.",
-	"key-added":  "키 파일을 등록했습니다.",
-	"wa-added":   "보안 키를 등록했습니다.",
-	"wa-removed": "보안 키를 삭제했습니다.",
-	"done":       "처리했습니다.",
-	"purged":     "문서를 파기했습니다.",
-}
+// 리다이렉트 후 표시할 메시지 코드. 질의 문자열의 임의 문구를 그대로 반영하지 않고, 아는 코드만 문구 목록에서 찾는다.
+var flashes = map[string]bool{"signup": true, "saved": true, "posted": true, "uploaded": true, "rebased": true, "requested": true,
+	"password": true, "revoked": true, "key-added": true, "wa-added": true, "wa-removed": true, "done": true, "purged": true,
+	"recovered": true, "watching": true, "unwatched": true, "sessions": true, "reverted": true, "renamed": true, "trashed": true,
+	"restored": true, "requested-recovery": true}
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name string, v view) {
 	if _, ss, ok := s.session(r); ok && ss.Scope != auth.ScopePending2FA {
@@ -290,16 +326,20 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name
 		if v.Full {
 			v.CanCreate = s.a.CanCreate(ss.UserID)
 			v.CanAdmin = s.a.CanAdmin(ss.UserID)
+			v.Unread = s.a.Notify.Unread(ss.UserID)
 		}
 	}
-	if v.Flash == "" {
-		v.Flash = flashes[r.URL.Query().Get("ok")]
+	lang := i18n.FromRequest(r)
+	v.Lang, v.Languages, v.LangNames, v.JSMsg = lang, i18n.Languages, i18n.Names, s.jsMsg[lang]
+	v.Path = r.URL.Path
+	if code := r.URL.Query().Get("ok"); v.Flash == "" && flashes[code] {
+		v.Flash = i18n.T(lang, "flash."+code)
 	}
 	if v.Page == "" {
 		v.Page = name
 	}
 	v.Scripts = append([]string{"app.js"}, v.Scripts...)
-	page, err := s.page(name)
+	page, err := s.page(lang, name)
 	if err != nil {
 		http.Error(w, "template error", http.StatusInternalServerError)
 		return
@@ -313,32 +353,41 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name
 
 // fail 은 오류를 화면으로 바꾼다. 내부 오류 문구는 노출하지 않는다.
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
-	status, msg := http.StatusInternalServerError, "요청을 처리하지 못했습니다."
+	lang := i18n.FromRequest(r)
+	status, key := http.StatusInternalServerError, "err.generic"
+	msg := ""
 	switch {
 	case errors.Is(err, app.ErrDenied):
-		status, msg = http.StatusForbidden, "이 작업을 할 권한이 없습니다."
+		status, key = http.StatusForbidden, "err.denied"
 	case errors.Is(err, doc.ErrNotFound), errors.Is(err, auth.ErrNotFound):
-		status, msg = http.StatusNotFound, "찾을 수 없습니다."
+		status, key = http.StatusNotFound, "err.notfound"
 	case errors.Is(err, app.ErrRateLimited):
-		status, msg = http.StatusTooManyRequests, "시도가 너무 많습니다. 잠시 후 다시 시도하세요."
+		status, key = http.StatusTooManyRequests, "err.ratelimited"
 	case errors.Is(err, auth.ErrAuthFailed):
-		status, msg = http.StatusUnauthorized, "인증에 실패했습니다."
+		status, key = http.StatusUnauthorized, "err.authfailed"
 	case errors.Is(err, doc.ErrConflict):
-		status, msg = http.StatusConflict, "다른 사람이 먼저 문서를 고쳤습니다. 새로 고친 뒤 다시 편집하세요."
+		status, key = http.StatusConflict, "err.conflict"
 	case errors.Is(err, doc.ErrPurged):
-		status, msg = http.StatusGone, "파기된 문서입니다."
+		status, key = http.StatusGone, "err.purged"
+	case errors.Is(err, doc.ErrTrashed):
+		status, key = http.StatusConflict, "err.trashed"
+	case errors.Is(err, app.ErrQuota):
+		status, key = http.StatusInsufficientStorage, "err.quota"
 	default:
 		var userErr bool
 		for _, e := range []error{app.ErrBadRequest, doc.ErrExists, doc.ErrDocID, doc.ErrFileName, doc.ErrTooLarge, doc.ErrWrongType,
 			doc.ErrBadTarget, doc.ErrBadTag, doc.ErrNotAuthor, doc.ErrBadSubject, doc.ErrTagImmutable, doc.ErrTagName, auth.ErrUserIDInvalid,
-			auth.ErrExists, auth.ErrTooManyKeys, auth.ErrBadState, auth.ErrKeyNotFound} {
+			auth.ErrExists, auth.ErrTooManyKeys, auth.ErrBadState, auth.ErrKeyNotFound, auth.ErrSameAdmin, auth.ErrNoRequest, doc.ErrNotTrashed} {
 			userErr = userErr || errors.Is(err, e)
 		}
 		if userErr || strings.HasPrefix(err.Error(), "app: ") || strings.HasPrefix(err.Error(), "doc: ") || strings.HasPrefix(err.Error(), "passhash: ") {
-			status, msg = http.StatusBadRequest, friendly(err)
+			status, msg = http.StatusBadRequest, friendly(lang, err)
 		} else {
 			s.cfg.Logger.Error("request failed", "path", r.URL.Path, "err", err)
 		}
+	}
+	if msg == "" {
+		msg = i18n.T(lang, key)
 	}
 	if strings.HasPrefix(r.URL.Path, "/api/") {
 		writeJSON(w, status, map[string]string{"error": msg})
@@ -347,23 +396,33 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	s.render(w, r, status, "error", view{Title: http.StatusText(status), Data: msg})
 }
 
-// friendly 는 사용자 입력 오류를 한국어 문구로 바꾼다.
-func friendly(err error) string {
+// friendly 는 사용자 입력 오류를 그 언어 문구로 바꾼다. 문구 목록에 없는 오류는 내부 문구(접두사 제외)를 쓴다.
+func friendly(lang string, err error) string {
+	key := ""
 	switch {
 	case errors.Is(err, doc.ErrExists), errors.Is(err, auth.ErrExists):
-		return "이미 있습니다."
+		key = "err.exists"
 	case errors.Is(err, doc.ErrDocID):
-		return "문서 ID 에 쓸 수 없는 문자가 있습니다(# | [ ] { } < > ? 등, 앞뒤 공백, user:/system: 접두사)."
+		key = "err.docid"
 	case errors.Is(err, doc.ErrFileName):
-		return "파일 이름에 쓸 수 없는 문자가 있습니다."
+		key = "err.filename"
 	case errors.Is(err, doc.ErrTooLarge):
-		return "내용이 너무 큽니다."
+		key = "err.toolarge"
 	case errors.Is(err, auth.ErrUserIDInvalid):
-		return "사용자 ID 는 영문 소문자·숫자·_·- 로 3~32자여야 합니다."
+		key = "err.userid"
 	case errors.Is(err, auth.ErrTooManyKeys):
-		return "등록 가능한 개수를 넘었습니다."
+		key = "err.toomany"
+	case errors.Is(err, auth.ErrSameAdmin):
+		key = "err.sameadmin"
+	case errors.Is(err, auth.ErrNoRequest):
+		key = "err.norequest"
+	case errors.Is(err, auth.ErrBadState):
+		key = "err.badstate"
 	case strings.HasPrefix(err.Error(), "passhash: "):
-		return "비밀번호가 정책에 맞지 않습니다: 15자 이상, 아이디 포함 금지, 반복·연속 문자나 흔한 단어 위주 금지."
+		key = "err.policy"
+	}
+	if key != "" {
+		return i18n.T(lang, key)
 	}
 	msg := err.Error()
 	for _, p := range []string{"app: ", "doc: "} {
@@ -385,4 +444,47 @@ func redirect(w http.ResponseWriter, r *http.Request, to, flash string) {
 		}
 	}
 	http.Redirect(w, r, to, http.StatusSeeOther)
+}
+
+func (s *Server) ip(r *http.Request) string { return clientIP(r, s.cfg.TrustedProxies) }
+
+func (s *Server) client(r *http.Request) app.Client {
+	return app.Client{IP: s.ip(r), Agent: agentFamily(r.UserAgent())}
+}
+
+// agentFamily 는 User-Agent 에서 브라우저·OS 계열만 뽑는다(세부 버전·기기 정보는 버린다).
+func agentFamily(ua string) string {
+	browser := "기타 브라우저"
+	for _, b := range []struct{ key, name string }{{"Edg/", "Edge"}, {"OPR/", "Opera"}, {"Firefox/", "Firefox"}, {"Chrome/", "Chrome"}, {"Safari/", "Safari"}} {
+		if strings.Contains(ua, b.key) {
+			browser = b.name
+			break
+		}
+	}
+	os := "기타 OS"
+	for _, o := range []struct{ key, name string }{{"Windows", "Windows"}, {"Android", "Android"}, {"iPhone", "iOS"}, {"iPad", "iPadOS"}, {"Mac OS X", "macOS"}, {"CrOS", "ChromeOS"}, {"Linux", "Linux"}} {
+		if strings.Contains(ua, o.key) {
+			os = o.name
+			break
+		}
+	}
+	if ua == "" {
+		return ""
+	}
+	return browser + " · " + os
+}
+
+// setLang 은 언어 쿠키를 설정하고 원래 화면으로 돌아간다(같은 사이트 안의 경로만).
+func (s *Server) setLang(w http.ResponseWriter, r *http.Request) {
+	lang := r.FormValue("lang")
+	if !i18n.Supported(lang) {
+		http.Error(w, "bad language", http.StatusBadRequest)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: i18n.CookieName, Value: lang, Path: "/", MaxAge: 365 * 24 * 3600, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	back := r.FormValue("back")
+	if !strings.HasPrefix(back, "/") || strings.HasPrefix(back, "//") || strings.HasPrefix(back, "/\\") {
+		back = "/"
+	}
+	http.Redirect(w, r, back, http.StatusSeeOther)
 }

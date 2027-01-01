@@ -16,12 +16,21 @@
     {{end}}
   </div>
   {{else}}<p class="mb-muted">승인 대기 중인 신청이 없습니다.</p>{{end}}
+  {{if .Pending.Writable}}
+  <form method="post" action="/admin/invite" class="mb-inline"><button type="submit">초대 코드 발급</button></form>
+  <small class="mb-muted">가입 방식: {{.SignupMode}} · 사용하지 않은 초대 코드 {{.OpenInvites}}개</small>
+  {{end}}
 </section>
 {{end}}
 
 {{if .Users.Visible}}
 <section id="h-users" aria-labelledby="s2">
   <h2 id="s2">사용자</h2>
+  <form method="get" action="/w/system:acl#h-users" class="mb-row" role="search">
+    <label>사용자 찾기 <input name="uq" value="{{.UserQ}}" placeholder="아이디 또는 active / suspended"></label>
+    <button type="submit">찾기</button>
+  </form>
+  <div class="mb-scroll">
   <table>
     <thead><tr><th>ID</th><th>상태</th><th>키 파일</th><th>보안 키</th><th>가입</th><th></th></tr></thead>
     <tbody>
@@ -31,20 +40,50 @@
         {{if eq .Status.String "active"}}<form method="post" action="/admin/account" class="mb-inline"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="op" value="suspend"><button type="submit">정지</button></form>{{end}}
         {{if eq .Status.String "suspended"}}<form method="post" action="/admin/account" class="mb-inline"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="op" value="reinstate"><button type="submit">복구</button></form>{{end}}
         <form method="post" action="/admin/account" class="mb-inline mb-confirm" data-confirm="계정 {{.ID}} 을(를) 삭제하고 인증 정보를 파기합니다. 계속할까요?"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="op" value="delete"><button type="submit" class="mb-danger">삭제</button></form>
+        {{if eq .Status.String "active"}}
+          {{if not .RecoveryIssued.IsZero}}
+            <small>복구 코드 발급됨(만료 {{fmtTime .RecoveryIssued}})</small>
+            <form method="post" action="/admin/recovery" class="mb-inline"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="op" value="cancel"><button type="submit">코드 취소</button></form>
+          {{else if .RecoveryRequest}}
+            <small>복구 요청: {{.RecoveryRequest.By}} · {{fmtTime .RecoveryRequest.At}}</small>
+            <form method="post" action="/admin/recovery" class="mb-inline mb-confirm" data-confirm="{{.ID}} 의 기존 키 파일·보안 키를 모두 폐기하게 될 복구 코드를 발급합니다. 본인 확인을 마쳤나요?"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="op" value="approve"><button type="submit">승인·코드 발급</button></form>
+            <form method="post" action="/admin/recovery" class="mb-inline"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="op" value="cancel"><button type="submit">요청 취소</button></form>
+          {{else if ne .ID $.User}}
+            <form method="post" action="/admin/recovery" class="mb-inline"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="op" value="request"><button type="submit">복구 요청</button></form>
+          {{end}}
+        {{end}}
       {{end}}</td></tr>
     {{end}}
     </tbody>
   </table>
+  </div>
+  {{if .UsersMore}}<p class="mb-muted">{{.UsersMore}}명 더 있습니다. 검색어를 좁혀 주세요.</p>{{end}}
 </section>
 {{end}}
 
 {{if .Documents.Visible}}
 <section id="h-documents" aria-labelledby="s3">
   <h2 id="s3">문서</h2>
+  <form method="get" action="/w/system:acl#h-documents" class="mb-row" role="search">
+    <label>문서 찾기 <input name="dq" value="{{.DocQ}}" placeholder="문서 ID, 제목, 만든 사람"></label>
+    <button type="submit">찾기</button>
+  </form>
+  <div class="mb-scroll">
   <table>
     <thead><tr><th>문서</th><th>형식</th><th>만든 사람</th><th>최근 수정</th></tr></thead>
     <tbody>{{range .Documents.Items}}<tr><td><a href="{{dochref .ID}}">{{.ID}}</a></td><td>{{.Type.Korean}}</td><td>{{.Creator}}</td><td>{{fmtTime .Updated}}</td></tr>{{end}}</tbody>
   </table>
+  </div>
+  {{if .DocsMore}}<p class="mb-muted">문서 {{.DocsMore}}개 더 있습니다. 검색어를 좁혀 주세요.</p>{{end}}
+  <h3>휴지통</h3>
+  {{if .Trash}}
+  <table>
+    <thead><tr><th>문서</th><th>넣은 사람</th><th>시각</th><th></th></tr></thead>
+    <tbody>{{range .Trash}}<tr><td><a href="{{dochref .ID}}">{{.ID}}</a></td><td>{{.Trashed.By}}</td><td>{{fmtTime .Trashed.At}}</td>
+      <td><form method="post" action="{{dochref .ID}}?action=restore" class="mb-inline"><button type="submit">되살리기</button></form>
+      {{if $.Admin.Documents.Writable}}<form method="post" action="{{dochref .ID}}?action=purge" class="mb-inline mb-confirm" data-confirm="{{.ID}} 을(를) 영구 파기합니다. 되돌릴 수 없습니다."><button type="submit" class="mb-danger">영구 파기</button></form>{{end}}</td></tr>{{end}}</tbody>
+  </table>
+  {{else}}<p class="mb-muted">휴지통이 비어 있습니다.</p>{{end}}
 </section>
 {{end}}
 
@@ -62,10 +101,17 @@
     <button type="submit">설정</button>
   </form>
   {{end}}
+  <form method="get" action="/w/system:acl#h-grants" class="mb-row" role="search">
+    <label>권한 찾기 <input name="gq" value="{{.GrantQ}}" placeholder="문서 ID, user:아이디, 단락"></label>
+    <button type="submit">찾기</button>
+  </form>
+  <div class="mb-scroll">
   <table>
     <thead><tr><th>객체</th><th>단락</th><th>주체</th><th>권한</th></tr></thead>
     <tbody>{{range .Grants.Items}}<tr><td>{{.Obj.Doc}}</td><td>{{.Obj.Section}}</td><td>{{principal .Who}}</td><td><code>{{.Perm}}</code></td></tr>{{end}}</tbody>
   </table>
+  </div>
+  {{if .GrMore}}<p class="mb-muted">권한 {{.GrMore}}개 더 있습니다. 검색어를 좁혀 주세요.</p>{{end}}
   <p class="mb-muted">관리자(모든 권한): {{range .Admins}}{{.}} {{end}}</p>
 </section>
 {{end}}
@@ -97,5 +143,16 @@
   </table>
 </section>
 {{end}}
+{{end}}
+{{end}}
+
+{{define "onetime"}}
+{{with .Data}}
+<section class="mb-card" aria-labelledby="t">
+  <h1 id="t">{{.Heading}}</h1>
+  <p class="mb-code" aria-label="코드"><code>{{.Code}}</code></p>
+  <p class="mb-error" role="alert">{{.Note}}</p>
+  <p><a href="/w/system:acl">{{t "onetime.back"}}</a></p>
+</section>
 {{end}}
 {{end}}

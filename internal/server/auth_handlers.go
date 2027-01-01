@@ -7,52 +7,90 @@ import (
 
 	"manaboard/internal/app"
 	"manaboard/internal/auth"
+	"manaboard/internal/i18n"
 )
 
+func tr(r *http.Request, key string, args ...any) string {
+	return i18n.T(i18n.FromRequest(r), key, args...)
+}
+
 func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, 200, "login", view{Title: "로그인", Scripts: []string{"wasm_exec.js"}})
+	s.render(w, r, 200, "login", view{Title: tr(r, "nav.login"), Scripts: []string{"wasm_exec.js"}})
 }
 
 func (s *Server) signupPage(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, 200, "signup", view{Title: "가입 신청"})
+	s.render(w, r, 200, "signup", view{Title: tr(r, "signup.title"), Data: s.a.Cfg.SignupMode})
 }
 
 func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 	user, pw, pw2 := r.FormValue("user"), r.FormValue("password"), r.FormValue("password2")
 	if pw != pw2 {
-		s.render(w, r, 400, "signup", view{Title: "가입 신청", Error: "비밀번호 확인이 일치하지 않습니다."})
+		s.render(w, r, 400, "signup", view{Title: tr(r, "signup.title"), Error: tr(r, "err.pwmismatch"), Data: s.a.Cfg.SignupMode})
 		return
 	}
-	if err := s.a.Register(app.Client{IP: clientIP(r)}, user, pw); err != nil {
-		msg := "가입 신청을 처리하지 못했습니다."
+	if err := s.a.Register(s.client(r), user, pw, r.FormValue("invite")); err != nil {
+		var msg string
 		switch {
 		case err == app.ErrRateLimited:
-			msg = "시도가 너무 많습니다. 잠시 후 다시 시도하세요."
+			msg = tr(r, "err.ratelimited")
+		case err == app.ErrSignupClosed:
+			msg = tr(r, "err.closed")
+		case err == auth.ErrInvite:
+			msg = tr(r, "err.invite")
+		case err == auth.ErrTooManyPending:
+			msg = tr(r, "err.pending")
 		case err == auth.ErrExists:
 			// 계정 존재 여부를 드러내지 않기 위해 성공과 같은 응답을 준다.
 			redirect(w, r, "/login", "signup")
 			return
 		default:
-			msg = friendly(err)
+			msg = friendly(i18n.FromRequest(r), err)
 		}
-		s.render(w, r, 400, "signup", view{Title: "가입 신청", Error: msg})
+		s.render(w, r, 400, "signup", view{Title: tr(r, "signup.title"), Error: msg, Data: s.a.Cfg.SignupMode})
 		return
 	}
 	redirect(w, r, "/login", "signup")
 }
 
+// recoverCode 는 관리자가 발급한 복구 코드로 새 백업 비밀번호를 정한다.
+func (s *Server) recoverCode(w http.ResponseWriter, r *http.Request) {
+	user, code, pw, pw2 := r.FormValue("user"), r.FormValue("code"), r.FormValue("password"), r.FormValue("password2")
+	fail := func(status int, msg string) {
+		s.render(w, r, status, "recover", view{Title: tr(r, "recover.title"), Error: msg})
+	}
+	if pw != pw2 {
+		fail(400, tr(r, "err.pwmismatch"))
+		return
+	}
+	l, err := s.a.RecoverWithCode(s.client(r), user, code, pw)
+	switch {
+	case err == nil:
+	case err == app.ErrRateLimited:
+		fail(429, tr(r, "err.ratelimited"))
+		return
+	case err == auth.ErrAuthFailed:
+		fail(401, tr(r, "err.badcode"))
+		return
+	default:
+		fail(400, friendly(i18n.FromRequest(r), err))
+		return
+	}
+	s.replaceSession(w, r, l.Token)
+	redirect(w, r, "/me", "recovered")
+}
+
 func (s *Server) recoverPage(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, 200, "recover", view{Title: "백업 비밀번호 로그인"})
+	s.render(w, r, 200, "recover", view{Title: tr(r, "recover.title")})
 }
 
 func (s *Server) recover(w http.ResponseWriter, r *http.Request) {
-	l, err := s.a.BackupLogin(app.Client{IP: clientIP(r)}, r.FormValue("user"), r.FormValue("password"))
+	l, err := s.a.BackupLogin(s.client(r), r.FormValue("user"), r.FormValue("password"))
 	if err != nil {
-		msg := "인증에 실패했습니다."
+		msg := tr(r, "err.authfailed")
 		if err == app.ErrRateLimited {
-			msg = "시도가 너무 많습니다. 잠시 후 다시 시도하세요."
+			msg = tr(r, "err.ratelimited")
 		}
-		s.render(w, r, 401, "recover", view{Title: "백업 비밀번호 로그인", Error: msg})
+		s.render(w, r, 401, "recover", view{Title: tr(r, "recover.title"), Error: msg})
 		return
 	}
 	s.replaceSession(w, r, l.Token)
@@ -76,7 +114,7 @@ func (s *Server) twofaPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
-	s.render(w, r, 200, "twofa", view{Title: "2차 인증"})
+	s.render(w, r, 200, "twofa", view{Title: tr(r, "twofa.title")})
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
@@ -93,7 +131,7 @@ func (s *Server) apiChallenge(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]string{"error": "bad request"})
 		return
 	}
-	c, err := s.a.KeyChallenge(app.Client{IP: clientIP(r)}, req.User, req.KeyID)
+	c, err := s.a.KeyChallenge(s.client(r), req.User, req.KeyID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -112,7 +150,7 @@ func (s *Server) apiVerify(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]string{"error": "bad request"})
 		return
 	}
-	l, err := s.a.KeyLogin(app.Client{IP: clientIP(r)}, req.ID, sig)
+	l, err := s.a.KeyLogin(s.client(r), req.ID, sig)
 	if err != nil {
 		s.fail(w, r, auth.ErrAuthFailed)
 		return
@@ -161,7 +199,7 @@ func (s *Server) apiWALoginFinish(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, auth.ErrAuthFailed)
 		return
 	}
-	nt, err := s.a.WebAuthnLoginFinish(app.Client{IP: clientIP(r)}, tok, app.WAAssertion{
+	nt, err := s.a.WebAuthnLoginFinish(s.client(r), tok, app.WAAssertion{
 		CredentialID: b64url(req.ID), ClientDataJSON: b64url(req.ClientDataJSON),
 		AuthenticatorData: b64url(req.AuthenticatorData), Signature: b64url(req.Signature)})
 	if err != nil {
@@ -199,6 +237,8 @@ type meView struct {
 	Full      bool
 	MaxKeys   int
 	ServerID  string
+	Sessions  []auth.SessionInfo
+	Usage     app.Usage
 }
 
 func (s *Server) mePage(w http.ResponseWriter, r *http.Request, rc reqCtx) {
@@ -207,12 +247,13 @@ func (s *Server) mePage(w http.ResponseWriter, r *http.Request, rc reqCtx) {
 		s.fail(w, r, auth.ErrNotFound)
 		return
 	}
-	scope := "키 파일 로그인"
+	scope := tr(r, "me.scope.full")
 	if rc.sess.Scope == auth.ScopeEnrollment {
-		scope = "백업 비밀번호 로그인(마이페이지 전용)"
+		scope = tr(r, "me.scope.enroll")
 	}
-	s.render(w, r, 200, "me", view{Title: "마이페이지", Scripts: []string{"wasm_exec.js"},
-		Data: meView{Account: acct, ScopeName: scope, Full: rc.sess.Scope == auth.ScopeFull, MaxKeys: auth.MaxKeysPerAccount, ServerID: s.a.KR.ServerID}})
+	s.render(w, r, 200, "me", view{Title: tr(r, "me.title"), Scripts: []string{"wasm_exec.js"},
+		Data: meView{Account: acct, ScopeName: scope, Full: rc.sess.Scope == auth.ScopeFull, MaxKeys: auth.MaxKeysPerAccount, ServerID: s.a.KR.ServerID,
+			Sessions: s.a.MySessions(rc.sess, rc.token), Usage: s.a.MyUsage(rc.sess.UserID)}})
 }
 
 func (s *Server) mePassword(w http.ResponseWriter, r *http.Request, rc reqCtx) {
@@ -307,4 +348,12 @@ func (s *Server) apiWARegisterFinish(w http.ResponseWriter, r *http.Request, rc 
 		return
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) meSessions(w http.ResponseWriter, r *http.Request, rc reqCtx) {
+	if err := s.a.EndSession(rc.c, rc.sess, rc.token, r.FormValue("handle")); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, "/me#sessions", "sessions")
 }

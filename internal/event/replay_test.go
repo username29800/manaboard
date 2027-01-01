@@ -88,8 +88,8 @@ func TestStateSurvivesRestartWithSnapshots(t *testing.T) {
 	w := open(t, dir, kr)
 
 	const oldPW, newPW = "original backup passphrase", "replacement backup passphrase"
-	must(t, w.reg.Register("alice", oldPW))
-	must(t, w.reg.Register("bob", oldPW)) // 승인되지 않은 채로 남음
+	must(t, w.reg.Register("alice", oldPW, ""))
+	must(t, w.reg.Register("bob", oldPW, "")) // 승인되지 않은 채로 남음
 	must(t, w.reg.Approve("alice", "root"))
 	k1, _ := hybridsig.Generate()
 	k2, _ := hybridsig.Generate()
@@ -152,7 +152,7 @@ func TestStateSurvivesRestartWithSnapshots(t *testing.T) {
 func TestAccountDeletionShredsData(t *testing.T) {
 	dir, kr := t.TempDir(), keyring.ForTesting()
 	w := open(t, dir, kr)
-	must(t, w.reg.Register("alice", "original backup passphrase"))
+	must(t, w.reg.Register("alice", "original backup passphrase", ""))
 	must(t, w.reg.Approve("alice", "root"))
 	if _, err := w.keys.Get("account:alice#0"); err != nil {
 		t.Fatal("data key not created")
@@ -163,7 +163,7 @@ func TestAccountDeletionShredsData(t *testing.T) {
 		t.Fatalf("data key not destroyed: %v", err)
 	}
 	// 같은 ID 로 재가입하면 새 데이터 키를 쓴다.
-	must(t, w.reg.Register("alice", "a different backup passphrase"))
+	must(t, w.reg.Register("alice", "a different backup passphrase", ""))
 	w.log.Close()
 
 	// 공격: 파기 전 키 파일 백업으로 되돌린다 → 기동 시 로그가 파기를 기억하므로 다시 지워져야 한다.
@@ -189,7 +189,7 @@ func TestAccountDeletionShredsData(t *testing.T) {
 func TestKeystoreRollbackReDestroys(t *testing.T) {
 	dir, kr := t.TempDir(), keyring.ForTesting()
 	w := open(t, dir, kr)
-	must(t, w.reg.Register("alice", "original backup passphrase"))
+	must(t, w.reg.Register("alice", "original backup passphrase", ""))
 	backup, _ := os.ReadFile(filepath.Join(dir, "keys.mbk"))
 	must(t, w.reg.Reject("alice", "root"))
 	w.log.Close()
@@ -214,7 +214,7 @@ func TestFailedPersistLeavesStateUnchanged(t *testing.T) {
 	h.Iterations = 100_000
 	reg, _ := auth.NewRegistry(h, nil)
 	reg.AttachSink(failingSink{})
-	if reg.Register("alice", "original backup passphrase") == nil {
+	if reg.Register("alice", "original backup passphrase", "") == nil {
 		t.Fatal("register succeeded although persisting failed")
 	}
 	if reg.Exists("alice") {

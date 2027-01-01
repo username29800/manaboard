@@ -290,3 +290,18 @@ func FuzzDiagrams(f *testing.F) {
 		ERSVG(s)
 	})
 }
+
+func TestAssignSectionIDsCRLF(t *testing.T) {
+	// 브라우저 textarea 는 CRLF 로 보낸다. \r 뒤에 ID 가 붙거나, 다시 저장할 때 ID 가 바뀌면 안 된다.
+	once := AssignSectionIDs("# 소개\r\n\r\n본문\r\n## 둘\r\n")
+	if strings.Contains(once, "\r") {
+		t.Fatalf("CR kept: %q", once)
+	}
+	if !regexp.MustCompile(`(?m)^# 소개 \{#s-[0-9a-f]+\}$`).MatchString(once) {
+		t.Fatalf("id not on heading line: %q", once)
+	}
+	twice := AssignSectionIDs(strings.ReplaceAll(once, "\n", "\r\n"))
+	if twice != once {
+		t.Fatalf("ids changed on resave:\n%q\n%q", once, twice)
+	}
+}

@@ -1,5 +1,5 @@
 {{define "layout"}}<!doctype html>
-<html lang="ko">
+<html lang="{{lang}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,34 +10,42 @@
   <script src="/static/{{.}}" integrity="{{sri .}}" defer></script>
   {{- end}}
 </head>
-<body data-page="{{.Page}}" data-wasm-sri="{{sri "manakey.wasm"}}">
+<body data-page="{{.Page}}" data-wasm-sri="{{sri "manakey.wasm"}}" data-i18n="{{.JSMsg}}">
+<a class="mb-skip" href="#main">{{t "site.skip"}}</a>
 <header class="mb-top">
   <a href="/" class="mb-brand">manaboard</a>
   {{- if .Full}}
   <form action="/search" method="get" class="mb-search" role="search">
-    <input name="q" type="search" placeholder="제목·태그 검색" aria-label="검색" value="{{.Query}}">
+    <input name="q" type="search" placeholder="{{t "nav.search"}}" aria-label="{{t "nav.search"}}" value="{{.Query}}">
   </form>
   {{- end}}
-  <nav class="mb-nav">
+  <nav class="mb-nav" aria-label="{{t "nav.main"}}">
     {{- if .Full}}
-    {{if .CanCreate}}<a href="/new">새 문서</a>{{end}}
-    {{if .CanAdmin}}<a href="/w/system:acl">관리</a>{{end}}
+    {{if .CanCreate}}<a href="/new">{{t "nav.new"}}</a>{{end}}
+    {{if .CanAdmin}}<a href="/w/system:acl">{{t "nav.admin"}}</a>{{end}}
+    <a href="/inbox">{{t "nav.inbox"}}{{if .Unread}} <span class="mb-count" aria-label="{{t "nav.unread" .Unread}}">{{.Unread}}</span>{{end}}</a>
     {{- end}}
     {{- if .User}}
     <a href="/me">{{.User}}</a>
-    <form method="post" action="/logout" class="mb-inline"><button type="submit">로그아웃</button></form>
+    <form method="post" action="/logout" class="mb-inline"><button type="submit">{{t "nav.logout"}}</button></form>
     {{- else}}
-    <a href="/login">로그인</a> <a href="/signup">가입 신청</a>
+    <a href="/login">{{t "nav.login"}}</a> <a href="/signup">{{t "nav.signup"}}</a>
     {{- end}}
   </nav>
 </header>
-<main id="main">
+<main id="main" tabindex="-1">
   {{- if .Flash}}<p class="mb-flash" role="status">{{.Flash}}</p>{{end}}
   {{- if .Error}}<p class="mb-error" role="alert">{{.Error}}</p>{{end}}
   {{template "content" .}}
 </main>
 <footer class="mb-foot">
   <span id="mb-transparency" role="status" aria-live="polite"></span>
+  <form method="post" action="/lang" class="mb-lang">
+    <input type="hidden" name="back" value="{{.Path}}">
+    <label>{{t "nav.language"}}
+      <select name="lang">{{range .Languages}}<option value="{{.}}"{{if eq . $.Lang}} selected{{end}}>{{index $.LangNames .}}</option>{{end}}</select></label>
+    <button type="submit">{{t "nav.language.go"}}</button>
+  </form>
 </footer>
 </body>
 </html>{{end}}

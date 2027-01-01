@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 )
@@ -13,14 +14,16 @@ import (
 //
 // CSP: 자체 출처의 정적 스크립트(SRI 고정)와 WASM 만 허용. 인라인 스크립트/스타일, eval, 외부 출처 전면 금지.
 // Trusted Types 로 DOM XSS 싱크를 막는다(편집기 미리보기는 서버가 sanitize 한 HTML 만 "manaboard" 정책으로 넣는다).
-func securityHeaders(dev bool, next http.Handler) http.Handler {
-	const csp = "default-src 'none'; " +
+func securityHeaders(dev, plainHTTP bool, next http.Handler) http.Handler {
+	csp := "default-src 'none'; " +
 		"script-src 'self' 'wasm-unsafe-eval'; " +
 		"style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; " +
 		"worker-src 'self'; manifest-src 'self'; " +
 		"base-uri 'none'; form-action 'self'; frame-ancestors 'none'; " +
-		"require-trusted-types-for 'script'; trusted-types manaboard; " +
-		"upgrade-insecure-requests"
+		"require-trusted-types-for 'script'; trusted-types manaboard"
+	if !plainHTTP {
+		csp += "; upgrade-insecure-requests"
+	}
 	hsts := "max-age=63072000; includeSubDomains; preload"
 	if dev {
 		// 개발용 localhost 에 긴 HSTS·preload 를 걸면 같은 브라우저의 다른 로컬 프로젝트까지 HTTPS 로 강제된다.
@@ -29,7 +32,9 @@ func securityHeaders(dev bool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", csp)
-		h.Set("Strict-Transport-Security", hsts)
+		if !plainHTTP {
+			h.Set("Strict-Transport-Security", hsts)
+		}
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
@@ -83,13 +88,39 @@ type statusWriter struct {
 
 func (s *statusWriter) WriteHeader(c int) { s.code = c; s.ResponseWriter.WriteHeader(c) }
 
-func clientIP(r *http.Request) string {
-	// 리버스 프록시 뒤에 둘 경우 신뢰 프록시 목록 기반 처리를 추가할 것. 기본은 X-Forwarded-For 무시.
+// clientIP 는 요청자의 IP 를 구한다. 직접 연결한 쪽이 신뢰 프록시일 때만 X-Forwarded-For 를 본다.
+// 오른쪽(가장 가까운 홉)부터 신뢰 프록시를 건너뛰고 처음 만나는 신뢰하지 않는 주소를 쓴다.
+// 왼쪽 값은 클라이언트가 마음대로 넣을 수 있으므로 쓰지 않는다.
+func clientIP(r *http.Request, trusted []netip.Prefix) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
+	}
+	addr, err := netip.ParseAddr(host)
+	if err != nil || !inPrefixes(addr.Unmap(), trusted) {
+		return host
+	}
+	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+	for i := len(hops) - 1; i >= 0; i-- {
+		h := strings.TrimSpace(hops[i])
+		a, err := netip.ParseAddr(h)
+		if err != nil {
+			return host // 형식이 깨졌으면 프록시 주소로 취급(위조 값 신뢰 금지)
+		}
+		if !inPrefixes(a.Unmap(), trusted) {
+			return a.Unmap().String()
+		}
 	}
 	return host
+}
+
+func inPrefixes(a netip.Addr, ps []netip.Prefix) bool {
+	for _, p := range ps {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

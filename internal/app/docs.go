@@ -1,8 +1,10 @@
 package app
 
 import (
+	"encoding/json"
 	"errors"
 	"html"
+	"manaboard/internal/diff"
 	"net/url"
 	"strconv"
 	"strings"
@@ -12,6 +14,7 @@ import (
 	"manaboard/internal/audit"
 	"manaboard/internal/doc"
 	"manaboard/internal/markup"
+	"manaboard/internal/notify"
 )
 
 // CreateObject 는 "문서를 만들 수 있는 권한"의 객체. 관리자가 사용자(또는 User("*"))에게 W 를 부여한다.
@@ -62,6 +65,9 @@ func (r *resolver) inDoc(obj acl.Object) acl.Perm {
 }
 
 func (r *resolver) Link(ref markup.Ref) (string, bool) {
+	if ref.Kind != markup.RefUser {
+		ref.Doc, _ = r.a.Docs.Resolve(ref.Doc) // 이름이 바뀐 문서는 새 이름으로(권한도 새 이름 기준)
+	}
 	switch ref.Kind {
 	case markup.RefUser:
 		id := strings.TrimPrefix(ref.Doc, "user:")
@@ -103,6 +109,10 @@ func articleHref(docID, sub string, seq int) string {
 func (r *resolver) Embed(ref markup.Ref, depth int) markup.EmbedResult {
 	if ref.Kind != markup.RefDoc {
 		return markup.EmbedResult{}
+	}
+	ref.Doc, _ = r.a.Docs.Resolve(ref.Doc)
+	if info, ok := r.a.Docs.Get(ref.Doc); ok && info.Trashed != nil {
+		return markup.EmbedResult{Missing: true}
 	}
 	if !r.inDoc(acl.Object{Doc: ref.Doc, Section: ref.Section}).Has(acl.Read) {
 		return markup.EmbedResult{}
@@ -219,6 +229,7 @@ type Page struct {
 	Header   HeaderView
 	BodyHTML string
 	ShowTOC  bool
+	Watching bool // 화면 계층이 채운다(열람자의 주시 여부)
 	Sub      string
 	Thread   []ArticleHTML
 	HeadSubs []LinkView
@@ -231,6 +242,10 @@ type Page struct {
 	CanPost  bool
 	CanPurge bool
 	OldRev   bool
+	// CanManage 는 이름 바꾸기·휴지통(문서 W). 휴지통의 문서는 Info.Trashed 로 표시된다.
+	CanManage bool
+	// RedirectedFrom 은 옛 이름으로 들어와 넘겨받았을 때 그 이름(화면 계층이 채운다).
+	RedirectedFrom string
 }
 
 // CatLogView 는 주 분류 로그 항목.
@@ -265,6 +280,9 @@ func (a *App) ViewDoc(c Client, viewer, id string, rev int, sub string) (*Page, 
 		a.audit(audit.Entry{Actor: viewer, Action: "doc.read", Target: id, Result: "denied", Net: c.net()})
 		return nil, ErrDenied
 	}
+	if info.Trashed != nil && !a.can(viewer, acl.Object{Doc: id}, acl.Write) {
+		return nil, doc.ErrNotFound // 휴지통의 문서는 되살릴 수 있는 사람만 본다
+	}
 	src, r, err := a.Docs.Content(id, rev)
 	if err != nil {
 		return nil, err
@@ -275,6 +293,10 @@ func (a *App) ViewDoc(c Client, viewer, id string, rev int, sub string) (*Page, 
 	p := &Page{Info: info, Rev: r, BodyHTML: out.HTML, Sub: sub, OldRev: rev > 0 && rev != info.Rev,
 		CanEdit:  a.can(viewer, acl.Object{Doc: id}, acl.Write) && info.Type != doc.TypeACL,
 		CanPurge: a.can(viewer, acl.Object{Doc: id}, acl.Write) && a.can(viewer, Sec(SecDocuments), acl.Write) && info.Type != doc.TypeACL}
+	p.CanManage = p.CanEdit
+	if info.Trashed != nil {
+		p.CanEdit = false
+	}
 	p.CanPost = p.CanEdit && (info.Type == doc.TypeForum || info.Type == doc.TypeWorkspace)
 	p.ShowTOC = info.Type.ShowTOCByDefault()
 	if r.Meta.ShowTOC != nil {
@@ -409,6 +431,10 @@ func (a *App) CreateDoc(c Client, actor, id string, typ doc.TypeCode, content st
 	if err := a.checkCategories(actor, meta); err != nil {
 		return err
 	}
+	if err := a.checkQuota(actor, 0); err != nil {
+		a.audit(audit.Entry{Actor: actor, Action: "doc.create", Target: id, Result: "quota", Net: c.net()})
+		return err
+	}
 	err := a.Docs.Create(id, typ, actor, content, meta)
 	if err == nil {
 		err = a.Policy.SystemSet("system:owner", acl.User(actor), acl.Object{Doc: id}, acl.All)
@@ -435,6 +461,9 @@ func (a *App) EditDoc(c Client, actor, id string, baseRev int, content string, m
 	}
 	rev, err := a.Docs.Revise(id, actor, baseRev, content, meta, comment)
 	a.audit(audit.Entry{Actor: actor, Action: "doc.edit", Target: id, Detail: "rev " + strconv.Itoa(rev), Result: result(err), Net: c.net()})
+	if err == nil {
+		a.notifyWatchers(actor, id, "doc.edit", id+" 문서가 고쳐졌습니다 (r"+strconv.Itoa(rev)+")", nil)
+	}
 	return rev, err
 }
 
@@ -470,6 +499,16 @@ func (a *App) PostArticle(c Client, actor, id string, req doc.PostRequest) (doc.
 	}
 	idx, err := a.Docs.Post(id, actor, req)
 	a.audit(audit.Entry{Actor: actor, Action: "doc.post", Target: id, Detail: idx.String(), Result: result(err), Net: c.net()})
+	if err == nil {
+		skip := map[string]bool{}
+		if req.Kind == doc.PostReply {
+			if author, ok := a.Docs.TargetAuthor(id, req.TargetN); ok && author != actor && a.can(author, acl.Object{Doc: id}, acl.Read) {
+				a.notifyItem(author, notify.Item{Kind: "thread.reply", Doc: id, By: actor, Text: id + " 에서 내 글에 답장이 달렸습니다 " + idx.String()})
+				skip[author] = true
+			}
+		}
+		a.notifyWatchers(actor, id, "doc.post", id+" 에 새 글 "+idx.String(), skip)
+	}
 	return idx, err
 }
 
@@ -495,6 +534,10 @@ func (a *App) PurgeDoc(c Client, actor, id string) error {
 func (a *App) PutFile(c Client, actor, id, name, tag, mime string, data []byte) error {
 	if !a.can(actor, acl.Object{Doc: id}, acl.Write) {
 		return ErrDenied
+	}
+	if err := a.checkQuota(actor, int64(len(data))); err != nil {
+		a.audit(audit.Entry{Actor: actor, Action: "file.put", Target: id + "/" + name, Result: "quota", Net: c.net()})
+		return err
 	}
 	err := a.Docs.PutFile(id, name, tag, actor, mime, data)
 	a.audit(audit.Entry{Actor: actor, Action: "file.put", Target: id + "/" + name, Detail: tag, Result: result(err), Net: c.net()})
@@ -534,8 +577,21 @@ func (a *App) DecideTag(c Client, actor, id, tag string, approve bool) error {
 	if !a.can(actor, Sec(SecTags), acl.Write) {
 		return ErrDenied
 	}
+	var requester string
+	for _, r := range a.Docs.PendingTagRequests()[id] {
+		if r.Tag == tag {
+			requester = r.By
+		}
+	}
 	err := a.Docs.DecideTag(id, tag, actor, approve)
 	a.audit(audit.Entry{Actor: actor, Action: "tag.decide", Target: id + ":" + tag, Detail: strconv.FormatBool(approve), Result: result(err), Net: c.net()})
+	if err == nil && requester != "" {
+		verdict := "거절"
+		if approve {
+			verdict = "승인"
+		}
+		a.notifyItem(requester, notify.Item{Kind: "tag.decided", Doc: id, By: actor, Text: id + " 의 태그 " + tag + " 요청이 " + verdict + "되었습니다"})
+	}
 	return err
 }
 
@@ -573,4 +629,195 @@ func (a *App) SeedHelp(content string) error {
 		return err
 	}
 	return a.Policy.SystemSet("system:init", acl.User(acl.Wildcard), acl.Object{Doc: HelpDoc}, acl.Read|acl.Ref)
+}
+
+// notifyWatchers 는 문서를 주시하는 사용자에게 알린다. 지금 읽을 권한이 없는 사람과 작성자 자신은 뺀다
+// (권한이 회수된 뒤에도 알림으로 변경 사실이 새지 않도록).
+func (a *App) notifyWatchers(actor, id, kind, text string, skip map[string]bool) {
+	for _, u := range a.Notify.Watchers(id) {
+		if u == actor || skip[u] || !a.can(u, acl.Object{Doc: id}, acl.Read) {
+			continue
+		}
+		a.notifyItem(u, notify.Item{Kind: kind, Doc: id, By: actor, Text: text})
+	}
+}
+
+// SetWatch 는 문서 주시를 켜거나 끈다(읽기 권한 필요).
+func (a *App) SetWatch(actor, id string, on bool) error {
+	if on && !a.can(actor, acl.Object{Doc: id}, acl.Read) {
+		return ErrDenied
+	}
+	if on && !a.Docs.Exists(id) {
+		return doc.ErrNotFound
+	}
+	return a.Notify.SetWatch(actor, id, on)
+}
+
+// --- 비교·되돌리기·이름 바꾸기·휴지통 ---
+
+// DiffView 는 두 판의 차이.
+type DiffView struct {
+	ID             string
+	From, To       int
+	Hunks          []diff.Hunk
+	Added, Deleted int
+	TooLarge       bool
+	FromRev, ToRev doc.Revision
+	MetaChanged    bool
+}
+
+// Diff 는 두 판을 비교한다(R 필요). 열람자가 읽을 수 없는 단락은 양쪽에서 빼고 비교한다.
+func (a *App) Diff(c Client, viewer, id string, from, to int) (*DiffView, error) {
+	if !a.can(viewer, acl.Object{Doc: id}, acl.Read) {
+		return nil, ErrDenied
+	}
+	info, ok := a.Docs.Get(id)
+	if !ok || (info.Trashed != nil && !a.can(viewer, acl.Object{Doc: id}, acl.Write)) {
+		return nil, doc.ErrNotFound
+	}
+	if to <= 0 || to > info.Rev {
+		to = info.Rev
+	}
+	if from <= 0 {
+		from = to - 1
+	}
+	if from < 1 || from > info.Rev {
+		return nil, ErrBadRequest
+	}
+	sa, ra, err := a.Docs.Content(id, from)
+	if err != nil {
+		return nil, err
+	}
+	sb, rb, err := a.Docs.Content(id, to)
+	if err != nil {
+		return nil, err
+	}
+	res := &resolver{a: a, viewer: viewer, container: id, seen: map[string]bool{}}
+	sa, sb = markup.FilterSections(sa, res.SectionVisible), markup.FilterSections(sb, res.SectionVisible)
+	v := &DiffView{ID: id, From: from, To: to, FromRev: ra, ToRev: rb, MetaChanged: !metaEqual(ra.Meta, rb.Meta)}
+	lines, ok := diff.Lines(sa, sb)
+	if !ok {
+		v.TooLarge = true
+	} else {
+		v.Hunks = diff.Hunks(lines, 3)
+		v.Added, v.Deleted = diff.Stats(lines)
+	}
+	a.audit(audit.Entry{Actor: viewer, Action: "doc.diff", Target: id, Detail: strconv.Itoa(from) + ".." + strconv.Itoa(to), Result: "ok", Net: c.net()})
+	return v, nil
+}
+
+func metaEqual(x, y doc.Meta) bool {
+	bx, _ := json.Marshal(x)
+	by, _ := json.Marshal(y)
+	return string(bx) == string(by)
+}
+
+// Revert 는 rev 판의 내용과 메타데이터로 새 판을 만든다(EditDoc 과 같은 권한 검사: 바뀌는 단락마다 W).
+func (a *App) Revert(c Client, actor, id string, rev int) (int, error) {
+	if !a.can(actor, acl.Object{Doc: id}, acl.Write) {
+		return 0, ErrDenied
+	}
+	info, ok := a.Docs.Get(id)
+	if !ok {
+		return 0, doc.ErrNotFound
+	}
+	src, r, err := a.Docs.Content(id, rev)
+	if err != nil {
+		return 0, err
+	}
+	if rev <= 0 || rev >= info.Rev {
+		return 0, ErrBadRequest
+	}
+	return a.EditDoc(c, actor, id, info.Rev, src, r.Meta, "r"+strconv.Itoa(rev)+" 으로 되돌림")
+}
+
+// RenameDoc 은 문서 이름을 바꾼다(문서 W + 새 이름에 문서를 만들 권한). 권한·주시 목록도 함께 옮긴다.
+func (a *App) RenameDoc(c Client, actor, from, to string) error {
+	to = strings.TrimSpace(to)
+	if !a.can(actor, acl.Object{Doc: from}, acl.Write) || !a.can(actor, CreateObject, acl.Write) {
+		return ErrDenied
+	}
+	err := a.Docs.Rename(from, to, actor)
+	if err == nil {
+		err = errors.Join(a.Policy.RenameDoc("system:rename", from, to), a.Notify.RenameDoc(from, to))
+	}
+	a.audit(audit.Entry{Actor: actor, Action: "doc.rename", Target: from, Detail: to, Result: result(err), Net: c.net()})
+	if err == nil {
+		a.notifyWatchers(actor, to, "doc.rename", from+" 문서의 이름이 "+to+" 로 바뀌었습니다", nil)
+	}
+	return err
+}
+
+// TrashDoc 은 문서를 휴지통에 넣는다(문서 W). 영구 삭제는 PurgeDoc.
+func (a *App) TrashDoc(c Client, actor, id string) error {
+	if !a.can(actor, acl.Object{Doc: id}, acl.Write) {
+		return ErrDenied
+	}
+	err := a.Docs.TrashDoc(id, actor)
+	a.audit(audit.Entry{Actor: actor, Action: "doc.trash", Target: id, Result: result(err), Net: c.net()})
+	if err == nil {
+		a.notifyWatchers(actor, id, "doc.trash", id+" 문서가 휴지통으로 옮겨졌습니다", nil)
+	}
+	return err
+}
+
+// RestoreDoc 은 휴지통의 문서를 되살린다(문서 W).
+func (a *App) RestoreDoc(c Client, actor, id string) error {
+	if !a.can(actor, acl.Object{Doc: id}, acl.Write) {
+		return ErrDenied
+	}
+	err := a.Docs.RestoreDoc(id, actor)
+	a.audit(audit.Entry{Actor: actor, Action: "doc.restore", Target: id, Result: result(err), Net: c.net()})
+	return err
+}
+
+// Trashed 는 열람자가 되살릴 수 있는 휴지통 문서 목록.
+func (a *App) Trashed(viewer string) []doc.Info {
+	var out []doc.Info
+	for _, d := range a.Docs.ListTrashed() {
+		if a.can(viewer, acl.Object{Doc: d.ID}, acl.Write) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// ResolveRedirect 는 바뀐 이름을 따라간다. 열람자가 새 문서를 읽을 수 있을 때만 알려 준다.
+func (a *App) ResolveRedirect(viewer, id string) (string, bool) {
+	to, moved := a.Docs.Resolve(id)
+	if !moved || !a.can(viewer, acl.Object{Doc: to}, acl.Read) {
+		return "", false
+	}
+	return to, true
+}
+
+// checkQuota 는 사용자 한도를 확인한다. addBytes == 0 이면 문서 수, 아니면 첨부 총량을 본다. 관리자는 제외.
+func (a *App) checkQuota(user string, addBytes int64) error {
+	if a.Policy.IsAdmin(user) {
+		return nil
+	}
+	docs, bytes := a.Docs.Usage(user)
+	if addBytes == 0 && a.Cfg.QuotaDocs > 0 && docs >= a.Cfg.QuotaDocs {
+		return ErrQuota
+	}
+	if addBytes > 0 && a.Cfg.QuotaFileBytes > 0 && bytes+addBytes > a.Cfg.QuotaFileBytes {
+		return ErrQuota
+	}
+	return nil
+}
+
+// Usage 는 사용자의 사용량과 한도(마이페이지 표시용, 음수 한도 = 제한 없음).
+type Usage struct {
+	Docs, DocsLimit           int
+	FileBytes, FileBytesLimit int64
+}
+
+// MyUsage 는 사용자의 사용량.
+func (a *App) MyUsage(user string) Usage {
+	d, b := a.Docs.Usage(user)
+	u := Usage{Docs: d, DocsLimit: a.Cfg.QuotaDocs, FileBytes: b, FileBytesLimit: a.Cfg.QuotaFileBytes}
+	if a.Policy.IsAdmin(user) {
+		u.DocsLimit, u.FileBytesLimit = -1, -1
+	}
+	return u
 }

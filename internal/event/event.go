@@ -35,6 +35,12 @@ const (
 	AccountReinstated     store.Kind = 0x010A
 	AccountDeleted        store.Kind = 0x010B
 	AccountRejected       store.Kind = 0x010C
+	RecoveryRequested     store.Kind = 0x010D
+	RecoveryIssued        store.Kind = 0x010E
+	RecoveryUsed          store.Kind = 0x010F
+	RecoveryCancelled     store.Kind = 0x0110
+	InviteIssued          store.Kind = 0x0111
+	InviteConsumed        store.Kind = 0x0112
 
 	// acl (0x02xx)
 	ACLSet store.Kind = 0x0201
@@ -49,10 +55,20 @@ const (
 	TagApproved     store.Kind = 0x0307
 	SubthreadOpened store.Kind = 0x0308
 	FileRebased     store.Kind = 0x0309
+	DocRenamed      store.Kind = 0x030A
+	DocTrashed      store.Kind = 0x030B
+	DocRestored     store.Kind = 0x030C
 
 	// keystore (0x04xx)
 	DataKeyCreated   store.Kind = 0x0401
 	DataKeyDestroyed store.Kind = 0x0402
+
+	// notify (0x05xx) — 사용자별 알림함과 주시 목록. 내용은 사용자별 데이터 키로 봉인된다.
+	InboxOpened  store.Kind = 0x0501
+	InboxItem    store.Kind = 0x0502
+	InboxRead    store.Kind = 0x0503
+	InboxWatch   store.Kind = 0x0504
+	InboxDeleted store.Kind = 0x0505
 )
 
 // Sink 는 이벤트를 영속화하는 곳. *Journal 이 구현한다.
@@ -196,6 +212,18 @@ func (j *Journal) Snapshot() (uint64, error) {
 		return 0, err
 	}
 	return j.Log.Append(store.SnapshotKind, payload)
+}
+
+// Freeze 는 모든 구성 요소의 쓰기 잠금을 쥔 채 fn 을 실행한다(진행 중인 Commit 이 없는 일관된 시점).
+// 온라인 백업처럼 저장소·데이터 키·첨부를 한 시점으로 맞춰 복사할 때 쓴다. fn 안에서 Commit 하면 교착된다.
+func (j *Journal) Freeze(fn func() error) error {
+	j.snap.Lock()
+	defer j.snap.Unlock()
+	for _, c := range j.comps {
+		c.SnapshotLock()
+		defer c.SnapshotUnlock()
+	}
+	return fn()
 }
 
 // Memory 는 영속화하지 않는 Sink (테스트, 도구용).

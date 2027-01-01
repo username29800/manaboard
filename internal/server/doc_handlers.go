@@ -14,20 +14,28 @@ import (
 	"manaboard/internal/audit"
 	"manaboard/internal/auth"
 	"manaboard/internal/doc"
+	"manaboard/internal/notify"
 )
 
 type listView struct {
 	Heading string
 	Docs    []doc.Info
 	Missing string
+	Page    int
+	Pages   int
+	Base    string // 쪽 링크의 앞부분(예: "/?p=")
+}
+
+const listPageSize = 50
+
+func pageParam(r *http.Request) int {
+	p, _ := strconv.Atoi(r.URL.Query().Get("p"))
+	return max(p, 1)
 }
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request, rc reqCtx) {
-	docs := s.a.Visible(rc.sess.UserID, s.a.Docs.Recent(200))
-	if len(docs) > 50 {
-		docs = docs[:50]
-	}
-	s.render(w, r, 200, "list", view{Title: "최근 바뀐 문서", Data: listView{Heading: "최근 바뀐 문서", Docs: docs}})
+	pg := s.a.RecentVisible(rc.sess.UserID, pageParam(r), listPageSize)
+	s.render(w, r, 200, "list", view{Title: tr(r, "list.recent"), Data: listView{Heading: tr(r, "list.recent"), Docs: pg.Items, Page: pg.Page, Pages: pg.Pages, Base: "/?p="}})
 }
 
 func (s *Server) search(w http.ResponseWriter, r *http.Request, rc reqCtx) {
@@ -36,20 +44,31 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request, rc reqCtx) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	// 정확히 일치하고 읽을 수 있는 문서가 있으면 바로 이동
-	if s.a.Docs.Exists(q) && s.a.CanSee(rc.sess.UserID, acl.Object{Doc: q}, acl.Read) {
+	// 정확히 일치하고 읽을 수 있는 문서가 있으면 바로 이동(?all=1 이면 검색 결과를 본다)
+	if r.URL.Query().Get("all") == "" && s.a.Docs.Exists(q) && s.a.CanSee(rc.sess.UserID, acl.Object{Doc: q}, acl.Read) {
 		http.Redirect(w, r, app.DocHref(q), http.StatusSeeOther)
 		return
 	}
-	docs := s.a.Visible(rc.sess.UserID, s.a.Docs.Search(q, 500))
-	if len(docs) > 100 {
-		docs = docs[:100]
+	res, err := s.a.Search(rc.c, rc.sess.UserID, q, pageParam(r))
+	if err != nil {
+		if errors.Is(err, app.ErrQuery) {
+			s.render(w, r, 400, "search", view{Title: tr(r, "search.title"), Query: q, Error: tr(r, "search.badquery")})
+			return
+		}
+		s.fail(w, r, err)
+		return
 	}
-	lv := listView{Heading: "검색: " + q, Docs: docs}
+	sv := searchView{SearchResult: res, Base: "/search?all=1&q=" + url.QueryEscape(q) + "&p="}
 	if doc.ValidDocID(q) == nil && !s.a.Docs.Exists(q) {
-		lv.Missing = q
+		sv.Missing = q
 	}
-	s.render(w, r, 200, "list", view{Title: "검색", Query: q, Data: lv})
+	s.render(w, r, 200, "search", view{Title: tr(r, "search.title"), Query: q, Data: sv})
+}
+
+type searchView struct {
+	*app.SearchResult
+	Missing string
+	Base    string
 }
 
 type editView struct {
@@ -66,7 +85,7 @@ func (s *Server) newPage(w http.ResponseWriter, r *http.Request, rc reqCtx) {
 		s.fail(w, r, app.ErrDenied)
 		return
 	}
-	s.render(w, r, 200, "edit", view{Title: "새 문서", Scripts: []string{"editor.js"},
+	s.render(w, r, 200, "edit", view{Title: tr(r, "nav.new"), Scripts: []string{"editor.js"},
 		Data: editView{New: true, ID: r.URL.Query().Get("id"), ShowTOC: true}})
 }
 
@@ -102,8 +121,9 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request, rc reqCtx) {
 }
 
 type historyView struct {
-	ID   string
-	Revs []doc.Revision
+	ID        string
+	Revs      []doc.Revision
+	CanRevert bool
 }
 
 func (s *Server) docGet(w http.ResponseWriter, r *http.Request, rc reqCtx) {
@@ -131,22 +151,41 @@ func (s *Server) docGet(w http.ResponseWriter, r *http.Request, rc reqCtx) {
 			s.fail(w, r, err)
 			return
 		}
-		s.render(w, r, 200, "history", view{Title: "역사: " + id, Data: historyView{ID: id, Revs: revs}})
+		s.render(w, r, 200, "history", view{Title: "역사: " + id, Data: historyView{ID: id, Revs: revs,
+			CanRevert: s.a.CanSee(user, acl.Object{Doc: id}, acl.Write)}})
+		return
+	case "diff":
+		from, _ := strconv.Atoi(q.Get("from"))
+		to, _ := strconv.Atoi(q.Get("to"))
+		d, err := s.a.Diff(rc.c, user, id, from, to)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		s.render(w, r, 200, "diff", view{Title: "비교: " + id, Data: d})
 		return
 	}
 	rev, _ := strconv.Atoi(q.Get("rev"))
 	p, err := s.a.ViewDoc(rc.c, user, id, rev, q.Get("sub"))
 	if errors.Is(err, doc.ErrNotFound) {
-		lv := listView{Heading: "문서 없음"}
+		if to, ok := s.a.ResolveRedirect(user, id); ok {
+			http.Redirect(w, r, app.DocHref(to)+"?from="+url.QueryEscape(id), http.StatusSeeOther)
+			return
+		}
+		lv := listView{Heading: tr(r, "list.notfound")}
 		if doc.ValidDocID(id) == nil {
 			lv.Missing = id
 		}
-		s.render(w, r, 404, "list", view{Title: "문서 없음", Data: lv})
+		s.render(w, r, 404, "list", view{Title: tr(r, "list.notfound"), Data: lv})
 		return
 	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	p.Watching = s.a.Notify.Watching(user, id)
+	if f := q.Get("from"); f != "" && doc.ValidDocID(f) == nil {
+		p.RedirectedFrom = f
 	}
 	v := view{Title: p.Header.Title, Data: p}
 	if p.Info.Type == doc.TypeACL {
@@ -221,6 +260,39 @@ func (s *Server) docPost(w http.ResponseWriter, r *http.Request, rc reqCtx) {
 			return
 		}
 		redirect(w, r, back, "requested")
+	case "revert":
+		rev, _ := strconv.Atoi(r.FormValue("rev"))
+		if _, err := s.a.Revert(rc.c, user, id, rev); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		redirect(w, r, back, "reverted")
+	case "rename":
+		to := strings.TrimSpace(r.FormValue("to"))
+		if err := s.a.RenameDoc(rc.c, user, id, to); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		redirect(w, r, app.DocHref(to), "renamed")
+	case "trash":
+		if err := s.a.TrashDoc(rc.c, user, id); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		redirect(w, r, "/", "trashed")
+	case "restore":
+		if err := s.a.RestoreDoc(rc.c, user, id); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		redirect(w, r, back, "restored")
+	case "watch", "unwatch":
+		on := r.URL.Query().Get("action") == "watch"
+		if err := s.a.SetWatch(user, id, on); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		redirect(w, r, back, map[bool]string{true: "watching", false: "unwatched"}[on])
 	case "purge":
 		if err := s.a.PurgeDoc(rc.c, user, id); err != nil {
 			s.fail(w, r, err)
@@ -301,12 +373,41 @@ type adminView struct {
 	Pending     section[[]auth.AccountInfo]
 	Users       section[[]auth.AccountInfo]
 	Documents   section[[]doc.Info]
+	Trash       []doc.Info
 	Grants      section[[]acl.GrantEntry]
 	Tags        section[map[string][]doc.TagRequest]
 	Audit       section[[]audit.Entry]
 	Admins      []string
 	AuditActor  string
 	AuditAction string
+	SignupMode  string
+	OpenInvites int
+	// 검색어와 잘린 여부(단락마다 최대 adminListMax 개만 보인다)
+	UserQ, DocQ, GrantQ         string
+	UsersMore, DocsMore, GrMore int
+}
+
+const adminListMax = 200
+
+// filterCap 은 keep 을 통과한 항목을 최대 adminListMax 개 남기고, 잘린 개수를 돌려준다.
+func filterCap[T any](in []T, keep func(T) bool) ([]T, int) {
+	var out []T
+	more := 0
+	for _, x := range in {
+		if !keep(x) {
+			continue
+		}
+		if len(out) < adminListMax {
+			out = append(out, x)
+		} else {
+			more++
+		}
+	}
+	return out, more
+}
+
+func containsFold(s, q string) bool {
+	return q == "" || strings.Contains(strings.ToLower(s), strings.ToLower(q))
 }
 
 func (s *Server) adminView(rc reqCtx, q url.Values) *adminView {
@@ -314,18 +415,29 @@ func (s *Server) adminView(rc reqCtx, q url.Values) *adminView {
 	sec := func(id string) (bool, bool) {
 		return s.a.CanSee(u, app.Sec(id), acl.Read), s.a.CanSee(u, app.Sec(id), acl.Write)
 	}
-	v := &adminView{Admins: s.a.Policy.Admins(), AuditActor: q.Get("actor"), AuditAction: q.Get("action")}
+	v := &adminView{Admins: s.a.Policy.Admins(), AuditActor: q.Get("actor"), AuditAction: q.Get("action"),
+		SignupMode: s.a.Cfg.SignupMode, OpenInvites: s.a.Accounts.OpenInvites(),
+		UserQ: strings.TrimSpace(q.Get("uq")), DocQ: strings.TrimSpace(q.Get("dq")), GrantQ: strings.TrimSpace(q.Get("gq"))}
 	if v.Pending.Visible, v.Pending.Writable = sec(app.SecNewAccounts); v.Pending.Visible {
 		v.Pending.Items, _ = s.a.PendingAccounts(u)
 	}
 	if v.Users.Visible, v.Users.Writable = sec(app.SecUsers); v.Users.Visible {
-		v.Users.Items, _ = s.a.AllAccounts(u)
+		all, _ := s.a.AllAccounts(u)
+		v.Users.Items, v.UsersMore = filterCap(all, func(x auth.AccountInfo) bool {
+			return containsFold(x.ID, v.UserQ) || x.Status.String() == v.UserQ
+		})
 	}
 	if v.Documents.Visible, v.Documents.Writable = sec(app.SecDocuments); v.Documents.Visible {
-		v.Documents.Items = s.a.Docs.List()
+		v.Documents.Items, v.DocsMore = filterCap(s.a.Docs.List(), func(x doc.Info) bool {
+			return containsFold(x.ID, v.DocQ) || containsFold(x.Meta.Title, v.DocQ) || containsFold(x.Creator, v.DocQ)
+		})
+		v.Trash = s.a.Trashed(u)
 	}
 	if v.Grants.Visible, v.Grants.Writable = sec(app.SecGrants); v.Grants.Visible {
-		v.Grants.Items, _ = s.a.Grants(u)
+		all, _ := s.a.Grants(u)
+		v.Grants.Items, v.GrMore = filterCap(all, func(g acl.GrantEntry) bool {
+			return containsFold(g.Obj.Doc, v.GrantQ) || containsFold(principalString(g.Who), v.GrantQ) || containsFold(g.Obj.Section, v.GrantQ)
+		})
 	}
 	if v.Tags.Visible, v.Tags.Writable = sec(app.SecTags); v.Tags.Visible {
 		v.Tags.Items = s.a.Docs.PendingTagRequests()
@@ -400,4 +512,65 @@ func (s *Server) adminTag(w http.ResponseWriter, r *http.Request, rc reqCtx) {
 		return
 	}
 	redirect(w, r, "/w/system:acl#h-tag-requests", "done")
+}
+
+// onetimeView 는 한 번만 보여 주는 코드(복구·초대).
+type onetimeView struct {
+	Heading, Code, Note string
+}
+
+func (s *Server) adminRecovery(w http.ResponseWriter, r *http.Request, rc reqCtx) {
+	id, actor := r.FormValue("id"), rc.sess.UserID
+	var err error
+	switch r.FormValue("op") {
+	case "request":
+		if err = s.a.RequestRecovery(rc.c, actor, id); err == nil {
+			redirect(w, r, "/w/system:acl#h-users", "requested-recovery")
+			return
+		}
+	case "approve":
+		var code string
+		if code, err = s.a.ApproveRecovery(rc.c, actor, id); err == nil {
+			s.render(w, r, 200, "onetime", view{Title: tr(r, "onetime.recovery.title"), Data: onetimeView{Heading: tr(r, "onetime.recovery.head", id), Code: code,
+				Note: tr(r, "onetime.recovery.note")}})
+			return
+		}
+	case "cancel":
+		err = s.a.CancelRecovery(rc.c, actor, id)
+	default:
+		err = app.ErrBadRequest
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, "/w/system:acl#h-users", "done")
+}
+
+func (s *Server) adminInvite(w http.ResponseWriter, r *http.Request, rc reqCtx) {
+	code, err := s.a.IssueInvite(rc.c, rc.sess.UserID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.render(w, r, 200, "onetime", view{Title: tr(r, "onetime.invite.title"), Data: onetimeView{Heading: tr(r, "onetime.invite.head"), Code: code,
+		Note: tr(r, "onetime.invite.note")}})
+}
+
+type inboxView struct {
+	Items []notify.Item
+}
+
+func (s *Server) inboxPage(w http.ResponseWriter, r *http.Request, rc reqCtx) {
+	items, _ := s.a.Notify.List(rc.sess.UserID)
+	v := view{Title: tr(r, "inbox.title"), Data: inboxView{Items: items}}
+	s.render(w, r, 200, "inbox", v)
+}
+
+func (s *Server) inboxRead(w http.ResponseWriter, r *http.Request, rc reqCtx) {
+	if err := s.a.Notify.MarkRead(rc.sess.UserID); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, "/inbox", "")
 }

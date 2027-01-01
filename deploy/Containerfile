@@ -1,0 +1,12 @@
+# manaboard 컨테이너 이미지. 빌드 전에 `go run ./cmd/devtool dist` 로 재현 가능한 바이너리를 만든다.
+# 베이스 이미지 없이(scratch) 정적 바이너리만 넣는다 — 외부 이미지·패키지에 의존하지 않는다.
+#
+#   podman build -f deploy/Containerfile -t manaboard .
+#   podman run --read-only -v /srv/manaboard:/data:Z -v /srv/manaboard-secret:/secret:ro,Z -p 443:8443 \
+#     manaboard -data /data -addr 0.0.0.0:8443 -origin https://wiki.example.com \
+#     -cert /data/tls/fullchain.pem -key /data/tls/privkey.pem -passphrase-file /secret/keyring.passphrase
+FROM scratch
+COPY dist/linux-amd64/manaboard /manaboard
+USER 65532:65532
+EXPOSE 8443
+ENTRYPOINT ["/manaboard"]

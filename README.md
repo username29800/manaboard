@@ -6,6 +6,8 @@ Go 표준 라이브러리만으로 만드는 보안 중심 위키·포럼·워�
 - **양자내성 암호**: ML-DSA-87 + Ed25519 하이브리드 키 파일 인증, ML-KEM 하이브리드 TLS 1.3 전용, WebAuthn 2차 인증.
 - **무결성·파기**: 암호화 추가 전용 로그에 MAC 체인과 서버 서명 체크포인트를 둔다. 데이터는 대상별 데이터 키로 봉인해 암호학적으로 파기할 수 있다.
 - **문서 형식**: 참고자료(위키), 포럼(인덱스·서브스레드), 워크스페이스(태그 파일 저장소), 주 분류, ACL 시스템 데이터.
+- **위키 기능**: 판 비교·되돌리기, 이름 바꾸기(넘겨주기), 휴지통, 권한을 지키는 전문 검색, 문서 주시·알림, 로그인 기기 관리, 한국어·영어 화면.
+- **운영**: 서명된 온라인 백업·복원, 두 관리자 승인 계정 복구, 초대 가입, 사용자 한도, 모니터링 수치, 설정 파일, systemd·Windows·컨테이너 배포 예시.
 
 설계는 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), 보안 모델과 한계는 [docs/SECURITY.md](docs/SECURITY.md), 문법은 [web/help/syntax.md](web/help/syntax.md)에 있다. 문법 안내는 첫 기동 때 `도움말:문법` 문서로도 만들어진다.
 
@@ -25,7 +27,7 @@ Windows에서는 `scripts/dev.ps1`, Linux와 macOS에서는 `scripts/dev.sh`를 
 ./scripts/dev.ps1 smoke   # 다른 터미널에서: 실행 중인 서버에 실제 키 파일로 로그인·렌더링 확인
 ```
 
-브라우저에서 열려면 `dev-data/dev-cert.pem`을 이 PC의 신뢰할 수 있는 루트로 등록해야 한다(개발 PC 한정). 키 파일 패스프레이즈는 `dev-data/dev.passphrase`의 내용이다.
+브라우저에서 열려면 `dev-data/dev-cert.pem`을 이 PC의 신뢰할 수 있는 루트로 등록해야 한다(개발 PC 한정). 인증서를 등록하지 않고 화면만 보려면 `./scripts/dev.ps1 run -http`로 `http://localhost:8080`에 띄운다(루프백 전용 개발 모드, TLS 없음). 키 파일 패스프레이즈는 `dev-data/dev.passphrase`의 내용이다.
 
 처음 쓸 때의 권한: 관리자는 모든 권한을 가진다. 다른 사용자에게는 관리 화면(`/w/system:acl`)의 "권한" 단락에서 권한을 부여한다. 예를 들면 다음과 같다.
 - `user:*` → `system:create`에 `w`: 모두 문서 생성 가능
@@ -41,8 +43,12 @@ Windows에서는 `scripts/dev.ps1`, Linux와 macOS에서는 `scripts/dev.sh`를 
 | `test-race` | 경쟁 상태 검출(C 컴파일러 필요, 테스트에서만 CGO 허용) |
 | `fuzz [-fuzztime 30s]` | 모든 Fuzz 대상 차례로 실행 |
 | `wasm` / `build` / `dist` | WASM 키 모듈 / 로컬 재현 빌드 → `bin/` / 4개 대상 배포 빌드 → `dist/` + `SHA256SUMS` |
-| `setup` / `run` / `smoke` / `clean` | 개발 환경 / 서버 실행 / 실시간 확인 / 산출물 삭제 |
+| `setup` / `run [-http]` / `smoke` / `clean` | 개발 환경 / 서버 실행(`-http`: 루프백 http) / 실시간 확인 / 산출물 삭제 |
 
-운영 도구는 `manactl`이다: `init`, `devcert`, `keygen`, `verify`, `repair`, `snapshot`, `rotate`, `drop-epoch`, `audit-prune`. 각 명령의 설명은 [cmd/manactl/main.go](cmd/manactl/main.go) 머리말에 있다.
+운영 도구는 `manactl`이다: `init`, `devcert`, `keygen`, `verify`, `repair`, `snapshot`, `rotate`, `drop-epoch`, `audit-prune`, `backup`, `verify-backup`, `restore`, `gc-blobs`, `migrate`. 각 명령의 설명은 [cmd/manactl/main.go](cmd/manactl/main.go) 머리말에 있다.
+
+운영 배포는 [deploy/](deploy/)의 설정 예시(`manaboard.conf.example`), systemd 유닛, Windows 작업 등록 스크립트, Containerfile을 본다. 서버 플래그는 `manaboard -h`, 설정 파일은 `-config`로 준다.
+
+규모 측정: `MANABOARD_LOAD=2000 go test -run LoadProfile -v ./internal/app` (결과는 ARCHITECTURE.md).
 
 CI([.github/workflows/ci.yml](.github/workflows/ci.yml))는 서드파티 액션 없이 검사, race, 퍼징을 실행하고 재현 빌드 해시를 비교한다.

@@ -195,3 +195,67 @@ func must(t *testing.T, err error) {
 		t.Fatal(err)
 	}
 }
+
+func TestRenameTrashRestore(t *testing.T) {
+	s := newStore(t)
+	must(t, s.Create("분류:책", TypeCategory, "a", "", Meta{}))
+	must(t, s.Create("옛이름", TypeReference, "a", "본문", Meta{MainCategory: "분류:책"}))
+	must(t, s.Create("링크", TypeReference, "a", "[[옛이름]]", Meta{}))
+	if err := s.Rename("분류:책", "분류:도서", "a"); err != ErrWrongType {
+		t.Fatalf("category rename: %v", err)
+	}
+	if err := s.Rename("옛이름", "링크", "a"); err != ErrExists {
+		t.Fatal("rename onto existing doc")
+	}
+	must(t, s.Rename("옛이름", "새이름", "a"))
+	if s.Exists("옛이름") || !s.Exists("새이름") {
+		t.Fatal("rename did not move")
+	}
+	if to, moved := s.Resolve("옛이름"); !moved || to != "새이름" {
+		t.Fatal("no redirect")
+	}
+	if bl := s.Backlinks("새이름"); len(bl) != 1 || bl[0] != "링크" {
+		t.Fatalf("backlinks through redirect: %v", bl)
+	}
+	if m := s.Members("분류:책"); len(m) != 1 || m[0] != "새이름" {
+		t.Fatalf("members after rename: %v", m)
+	}
+	must(t, s.Rename("새이름", "셋째", "a"))
+	if to, _ := s.Resolve("옛이름"); to != "셋째" {
+		t.Fatalf("redirect chain: %s", to)
+	}
+	// 옛 이름으로 새 문서를 만들면 넘겨주기가 사라진다
+	must(t, s.Create("옛이름", TypeReference, "b", "새 문서", Meta{}))
+	if _, moved := s.Resolve("옛이름"); moved {
+		t.Fatal("redirect shadows a real document")
+	}
+
+	must(t, s.TrashDoc("셋째", "a"))
+	if _, err := s.Revise("셋째", "a", 1, "x", Meta{}, ""); err != ErrTrashed {
+		t.Fatal("edit in trash")
+	}
+	for _, in := range s.List() {
+		if in.ID == "셋째" {
+			t.Fatal("trashed doc listed")
+		}
+	}
+	if len(s.Members("분류:책")) != 0 || len(s.ListTrashed()) != 1 {
+		t.Fatal("trash not reflected")
+	}
+	if err := s.TrashDoc(SystemACL, "a"); err != ErrWrongType {
+		t.Fatal("system doc trashed")
+	}
+	must(t, s.RestoreDoc("셋째", "a"))
+	if err := s.RestoreDoc("셋째", "a"); err != ErrNotTrashed {
+		t.Fatal("double restore")
+	}
+
+	// 스냅샷으로 옮겨도 같은 상태
+	snap, err := s.Snapshot()
+	must(t, err)
+	r := NewStore(nil, t.TempDir())
+	must(t, r.Restore(snap))
+	if to, _ := r.Resolve("새이름"); to != "셋째" || !r.Exists("셋째") {
+		t.Fatal("snapshot lost rename state")
+	}
+}

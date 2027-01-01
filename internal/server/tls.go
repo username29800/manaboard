@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"os"
 	"time"
+
+	"manaboard/internal/app"
 )
 
 // TLSConfig 는 TLS 1.3 전용 + 하이브리드 PQ 키 교환만 허용하는 설정을 반환한다.
@@ -89,4 +91,15 @@ func NewHTTPServer(addr string, h http.Handler, requirePQ bool) *http.Server {
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    32 << 10,
 	}
+}
+
+// NewMetricsServer 는 모니터링 수치만 내보내는 HTTP 서버(루프백 전용, TLS 없음)를 만든다.
+func NewMetricsServer(addr string, a *app.App) *http.Server {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write([]byte(a.Metrics()))
+	})
+	return &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second}
 }

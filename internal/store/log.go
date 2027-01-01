@@ -37,7 +37,7 @@ import (
 )
 
 const (
-	recVersion  = 2
+	recVersion  = FormatVersion
 	macSize     = sha512.Size
 	headerSize  = 1 + 4 + 8 + macSize
 	bodyFixed   = 2 + 8 + 4
@@ -494,3 +494,40 @@ func Rewrite(src, dst string, ks KeySource) (oldHead, newHead [macSize]byte, n u
 func (l *Log) writeAt(r Record) (uint64, error) {
 	return l.write(r.Kind, r.Payload, r.Time)
 }
+
+// CopyTo 는 지금까지 fsync 된 레코드를 dst 에 복사한다(온라인 백업용). 복사하는 동안 쓰기는 기다린다.
+// 복사본은 그 시점 로그의 온전한 앞부분이므로 그대로 Open 할 수 있다. dst 는 존재하지 않아야 한다.
+func (l *Log) CopyTo(dst string) (seq uint64, head [macSize]byte, err error) {
+	l.syncMu.Lock()
+	defer l.syncMu.Unlock()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.f == nil {
+		return 0, head, errors.New("store: closed")
+	}
+	if l.failed != nil {
+		return 0, head, l.failed
+	}
+	if err := l.f.Sync(); err != nil {
+		return 0, head, err
+	}
+	l.synced = l.seq
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return 0, head, err
+	}
+	if _, err = io.Copy(out, io.NewSectionReader(l.f, 0, l.size)); err == nil {
+		err = out.Sync()
+	}
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(dst)
+		return 0, head, err
+	}
+	return l.seq, l.head, nil
+}
+
+// FormatVersion 은 레코드 형식 버전(헤더 첫 바이트).
+const FormatVersion = 2

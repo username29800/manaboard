@@ -34,8 +34,19 @@ var (
 	devData  = "dev-data"
 	devPass  = filepath.Join("dev-data", "dev.passphrase")
 	fuzzTime = flag.String("fuzztime", "10s", "fuzz: 대상별 실행 시간")
-	addr     = flag.String("addr", "127.0.0.1:8443", "run: 수신 주소")
+	addr     = flag.String("addr", "", "run: 수신 주소 (기본 127.0.0.1:8443, -http 이면 127.0.0.1:8080)")
+	devHTTP  = flag.Bool("http", false, "run: 루프백 http 로 제공 (자체 서명 인증서를 신뢰하지 않는 브라우저에서 화면 확인용)")
 )
+
+func listenAddr() string {
+	switch {
+	case *addr != "":
+		return *addr
+	case *devHTTP:
+		return "127.0.0.1:8080"
+	}
+	return "127.0.0.1:8443"
+}
 
 // hardenedEnv 는 모든 go 하위 명령에 적용되는 공급망 차단 설정이다.
 var hardenedEnv = []string{
@@ -380,8 +391,12 @@ func run() error {
 			return err
 		}
 	}
-	cmd := exec.Command(bin("manaboard"), "-data", devData, "-passphrase-file", devPass, "-admin", "admin", "-dev",
-		"-addr", *addr, "-dev-bootstrap", "admin="+filepath.Join(devData, "admin.mbkey.pub"))
+	args := []string{"-data", devData, "-passphrase-file", devPass, "-admin", "admin", "-dev",
+		"-addr", listenAddr(), "-dev-bootstrap", "admin=" + filepath.Join(devData, "admin.mbkey.pub")}
+	if *devHTTP {
+		args = append(args, "-dev-http")
+	}
+	cmd := exec.Command(bin("manaboard"), args...)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Start(); err != nil {
 		return err
@@ -399,7 +414,11 @@ func smoke() error {
 	}
 	env := []string{"MANABOARD_SMOKE_DATA=" + abs}
 	if os.Getenv("MANABOARD_SMOKE_URL") == "" {
-		env = append(env, "MANABOARD_SMOKE_URL=https://localhost:"+(*addr)[strings.LastIndex(*addr, ":")+1:])
+		a, scheme := listenAddr(), "https"
+		if *devHTTP {
+			scheme = "http"
+		}
+		env = append(env, "MANABOARD_SMOKE_URL="+scheme+"://localhost:"+a[strings.LastIndex(a, ":")+1:])
 	}
 	return goCmd(env, "test", "-count=1", "-run", "TestSmokeLiveServer", "-v", "./internal/server")
 }

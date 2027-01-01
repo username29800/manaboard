@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"strconv"
 	"sync"
 	"time"
 
@@ -32,13 +33,23 @@ func Sec(id string) acl.Object { return acl.Object{Doc: acl.SystemACLDoc, Sectio
 func UserObject(id string) acl.Object { return acl.Object{Doc: "user:" + id} }
 
 var (
-	ErrRateLimited = errors.New("app: too many attempts, try again later")
-	ErrBadRequest  = errors.New("app: bad request")
+	ErrRateLimited  = errors.New("app: too many attempts, try again later")
+	ErrBadRequest   = errors.New("app: bad request")
+	ErrSignupClosed = errors.New("app: signup is closed")
+	ErrQuota        = errors.New("app: quota exceeded")
+)
+
+// 가입 방식
+const (
+	SignupOpen   = "open"   // 누구나 신청(관리자 승인 필요)
+	SignupInvite = "invite" // 관리자가 발급한 초대 코드가 있어야 신청
+	SignupClosed = "closed" // 신청 받지 않음
 )
 
 // Client 는 요청자 정보.
 type Client struct {
-	IP string
+	IP    string
+	Agent string // 브라우저·OS 계열만(예: "Chrome · Windows"). 전체 User-Agent 는 남기지 않는다.
 }
 
 func (c Client) net() string { return audit.Pseudonymize(c.IP) }
@@ -53,12 +64,15 @@ func (a *App) limited(c Client, user string) bool {
 	return !a.ipLimit.Allow("ip:"+c.IP) || (user != "" && !a.userLimit.Allow("user:"+user))
 }
 
-// Register 는 가입 신청을 받는다.
-func (a *App) Register(c Client, id, password string) error {
+// Register 는 가입 신청을 받는다. invite 는 초대 방식일 때만 쓴다.
+func (a *App) Register(c Client, id, password, invite string) error {
+	if a.Cfg.SignupMode == SignupClosed {
+		return ErrSignupClosed
+	}
 	if a.limited(c, "") {
 		return ErrRateLimited
 	}
-	err := a.Accounts.Register(id, password)
+	err := a.Accounts.Register(id, password, invite)
 	a.audit(audit.Entry{Actor: id, Action: "account.register", Result: result(err), Net: c.net()})
 	return err
 }
@@ -73,11 +87,34 @@ func result(err error) string {
 	return "failed"
 }
 
-func (a *App) startSession(user, kid string, scope auth.Scope) Login {
+func (a *App) startSession(c Client, user, kid string, scope auth.Scope) Login {
+	var l Login
 	if creds, _ := a.Accounts.WebAuthnCredentials(user); len(creds) > 0 {
-		return Login{Token: a.Sessions.CreatePending(user, kid, scope), Need2FA: true}
+		l = Login{Token: a.Sessions.CreatePending(user, kid, scope), Need2FA: true}
+	} else {
+		l = Login{Token: a.Sessions.Create(user, kid, scope)}
 	}
-	return Login{Token: a.Sessions.Create(user, kid, scope)}
+	a.Sessions.Annotate(l.Token, c.net(), c.Agent)
+	return l
+}
+
+// MySessions 는 내 로그인 기기 목록.
+func (a *App) MySessions(s auth.Session, token string) []auth.SessionInfo {
+	return a.Sessions.List(s.UserID, token)
+}
+
+// EndSession 은 내 세션 하나(handle) 또는 지금 것을 뺀 전부(handle == "")를 끝낸다.
+func (a *App) EndSession(c Client, s auth.Session, token, handle string) error {
+	if handle == "" {
+		n := a.Sessions.RevokeOthers(s.UserID, token)
+		a.audit(audit.Entry{Actor: s.UserID, Action: "session.revoke-others", Detail: strconv.Itoa(n), Result: "ok", Net: c.net()})
+		return nil
+	}
+	if !a.Sessions.RevokeHandle(s.UserID, handle) {
+		return auth.ErrNotFound
+	}
+	a.audit(audit.Entry{Actor: s.UserID, Action: "session.revoke", Result: "ok", Net: c.net()})
+	return nil
 }
 
 // BackupLogin 은 백업 비밀번호 로그인(마이페이지 전용 세션).
@@ -91,7 +128,7 @@ func (a *App) BackupLogin(c Client, id, password string) (Login, error) {
 	if err != nil {
 		return Login{}, auth.ErrAuthFailed
 	}
-	return a.startSession(id, "", auth.ScopeEnrollment), nil
+	return a.startSession(c, id, "", auth.ScopeEnrollment), nil
 }
 
 // KeyChallenge 는 키 파일 로그인 챌린지를 발급한다.
@@ -109,7 +146,7 @@ func (a *App) KeyLogin(c Client, challengeID string, sig []byte) (Login, error) 
 	if err != nil {
 		return Login{}, auth.ErrAuthFailed
 	}
-	return a.startSession(user, kid, auth.ScopeFull), nil
+	return a.startSession(c, user, kid, auth.ScopeFull), nil
 }
 
 // Logout 은 세션을 끝낸다.
@@ -303,7 +340,9 @@ func (a *App) ChangePassword(c Client, token string, s auth.Session, current, ne
 		return "", err
 	}
 	a.Sessions.RevokeUser(s.UserID)
-	return a.Sessions.Create(s.UserID, s.KeyID, s.Scope), nil
+	tok := a.Sessions.Create(s.UserID, s.KeyID, s.Scope)
+	a.Sessions.Annotate(tok, c.net(), c.Agent)
+	return tok, nil
 }
 
 // WebAuthnRegisterBegin 은 2차 인증 등록 옵션을 만든다. 키 파일로 로그인한 세션만 허용한다
@@ -363,7 +402,7 @@ func (a *App) deleteAccount(c Client, actor, id string) error {
 	err := a.Accounts.Delete(id, actor)
 	if err == nil {
 		a.Sessions.RevokeUser(id)
-		err = a.Policy.RevokeAllFor(actor, acl.User(id))
+		err = errors.Join(a.Policy.RevokeAllFor(actor, acl.User(id)), a.Notify.DeleteUser(id))
 	}
 	a.audit(audit.Entry{Actor: actor, Action: "account.delete", Target: id, Result: result(err), Net: c.net()})
 	return err
@@ -409,7 +448,9 @@ func (a *App) AdminAccount(c Client, actor, op, id string) error {
 	var err error
 	switch op {
 	case "approve":
-		err = a.Accounts.Approve(id, actor)
+		if err = a.Accounts.Approve(id, actor); err == nil {
+			a.notify(id, "account.approved", "", "가입이 승인되었습니다. 마이페이지에서 키 파일을 만드세요.")
+		}
 	case "reject":
 		err = a.Accounts.Reject(id, actor)
 	case "suspend":
@@ -452,4 +493,73 @@ func (a *App) AuditQuery(c Client, actor string, months, limit int, filter func(
 	}
 	a.audit(audit.Entry{Actor: actor, Action: "audit.read", Result: "ok", Net: c.net()})
 	return a.Audit.Query(months, limit, filter)
+}
+
+// --- 계정 복구(두 관리자 규칙)와 초대 코드 ---
+
+// RequestRecovery 는 사용자 계정의 복구를 요청한다(사용자 단락 W + 대상 사용자 W). 다른 관리자가 승인해야 한다.
+func (a *App) RequestRecovery(c Client, actor, id string) error {
+	err := a.recoveryAllowed(actor, id)
+	if err == nil {
+		err = a.Accounts.RequestRecovery(id, actor)
+	}
+	a.audit(audit.Entry{Actor: actor, Action: "account.recovery.request", Target: id, Result: result(err), Net: c.net()})
+	return err
+}
+
+// ApproveRecovery 는 다른 관리자의 복구 요청을 승인하고 일회용 코드를 반환한다. 코드는 화면에 한 번만 보인다.
+func (a *App) ApproveRecovery(c Client, actor, id string) (string, error) {
+	err := a.recoveryAllowed(actor, id)
+	var code string
+	if err == nil {
+		code, err = a.Accounts.IssueRecovery(id, actor)
+	}
+	a.audit(audit.Entry{Actor: actor, Action: "account.recovery.issue", Target: id, Result: result(err), Net: c.net()})
+	return code, err
+}
+
+// CancelRecovery 는 복구 요청이나 쓰지 않은 코드를 취소한다.
+func (a *App) CancelRecovery(c Client, actor, id string) error {
+	err := a.recoveryAllowed(actor, id)
+	if err == nil {
+		err = a.Accounts.CancelRecovery(id, actor)
+	}
+	a.audit(audit.Entry{Actor: actor, Action: "account.recovery.cancel", Target: id, Result: result(err), Net: c.net()})
+	return err
+}
+
+func (a *App) recoveryAllowed(actor, id string) error {
+	if !a.can(actor, Sec(SecUsers), acl.Write) || !a.can(actor, UserObject(id), acl.Write) {
+		return ErrDenied
+	}
+	return nil
+}
+
+// RecoverWithCode 는 복구 코드로 새 백업 비밀번호를 정한다. 기존 키 파일·보안 키·세션은 모두 폐기되고,
+// 마이페이지 전용 세션으로 들어가 새 키 파일을 만든다.
+func (a *App) RecoverWithCode(c Client, id, code, newPW string) (Login, error) {
+	if a.limited(c, id) {
+		a.audit(audit.Entry{Actor: id, Action: "account.recovery.use", Result: "rate-limited", Net: c.net()})
+		return Login{}, ErrRateLimited
+	}
+	err := a.Accounts.UseRecovery(id, code, newPW)
+	a.audit(audit.Entry{Actor: id, Action: "account.recovery.use", Result: result(err), Net: c.net()})
+	if err != nil {
+		return Login{}, err
+	}
+	a.Sessions.RevokeUser(id)
+	a.notify(id, "account.recovered", "", "계정이 복구 코드로 복구되었습니다. 기존 키 파일과 보안 키는 모두 폐기되었습니다.")
+	tok := a.Sessions.Create(id, "", auth.ScopeEnrollment)
+	a.Sessions.Annotate(tok, c.net(), c.Agent)
+	return Login{Token: tok}, nil
+}
+
+// IssueInvite 는 가입 초대 코드를 발급한다(신규 계정 단락 W).
+func (a *App) IssueInvite(c Client, actor string) (string, error) {
+	if !a.can(actor, Sec(SecNewAccounts), acl.Write) {
+		return "", ErrDenied
+	}
+	code, err := a.Accounts.IssueInvite(actor)
+	a.audit(audit.Entry{Actor: actor, Action: "account.invite", Result: result(err), Net: c.net()})
+	return code, err
 }

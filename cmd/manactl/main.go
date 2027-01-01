@@ -9,6 +9,11 @@
 //	manactl rotate      -data DIR                       새 키 epoch 로 순환 + 저장소·감사 로그·데이터 키 파일 전체 재암호화
 //	manactl drop-epoch  -data DIR -epoch N              더 이상 쓰이지 않는 epoch 키 영구 폐기(이전 백업의 암호학적 파기)
 //	manactl audit-prune -data DIR -keep-months N        보존 기간이 지난 월별 감사 로그 파일 삭제
+//	manactl backup      -data DIR -out B                서명된 백업 생성(키링 제외, 서버 중지 상태) — 실행 중이면 서버의 -backup-dir 사용
+//	manactl verify-backup -from B -keyring K            백업 목록 서명·해시 + 내용(MAC 체인·재생) 전체 검증
+//	manactl restore     -from B -data DIR [-keyring K]  검증된 백업을 빈 데이터 디렉터리로 복원(키링은 별도 매체에서 복사)
+//	manactl gc-blobs    -data DIR                       전체 검증 후 어떤 문서도 가리키지 않는 첨부 파일 삭제
+//	manactl migrate     -data DIR                       데이터 형식 버전 확인·올리기(필요하면 먼저 백업할 것)
 //
 // 패스프레이즈는 -passphrase-file 또는 표준 입력으로 받는다.
 package main
@@ -35,8 +40,10 @@ import (
 	"manaboard/internal/crypto/passhash"
 	"manaboard/internal/doc"
 	"manaboard/internal/event"
+	"manaboard/internal/fsutil"
 	"manaboard/internal/keyring"
 	"manaboard/internal/keystore"
+	"manaboard/internal/notify"
 	"manaboard/internal/server"
 	"manaboard/internal/store"
 )
@@ -50,7 +57,16 @@ var (
 	data     *string
 	passFile *string
 	cpDirs   listFlag
+	krPath   *string
 )
+
+// keyringFile 은 -keyring 이 있으면 그것을, 없으면 DATA/keyring.mbk 를 쓴다.
+func keyringFile() string {
+	if *krPath != "" {
+		return *krPath
+	}
+	return filepath.Join(*data, "keyring.mbk")
+}
 
 func main() {
 	if len(os.Args) < 2 {
@@ -64,9 +80,25 @@ func main() {
 	out := fs.String("out", "", "출력 파일 경로 (keygen)")
 	epoch := fs.Uint("epoch", 0, "폐기할 epoch (drop-epoch)")
 	keep := fs.Int("keep-months", 24, "감사 로그 보존 개월 수 (audit-prune)")
+	krPath = fs.String("keyring", "", "키링 파일 경로 (기본: DATA/keyring.mbk)")
+	from := fs.String("from", "", "백업 디렉터리 (verify-backup, restore)")
 	fs.Parse(os.Args[2:])
 
 	var err error
+	// 데이터를 읽거나 바꾸는 명령은 서버와 동시에 돌지 않도록 데이터 디렉터리를 잠근다(openApp 을 쓰는 명령은 app.Open 이 잠근다).
+	switch os.Args[1] {
+	case "verify", "repair", "rotate", "drop-epoch", "audit-prune", "gc-blobs", "migrate", "restore":
+		if err := os.MkdirAll(*data, 0o700); err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			os.Exit(1)
+		}
+		l, err := fsutil.LockDir(*data)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err, "— stop the server first")
+			os.Exit(1)
+		}
+		defer l.Unlock()
+	}
 	switch os.Args[1] {
 	case "init":
 		err = cmdInit()
@@ -96,6 +128,16 @@ func main() {
 		for _, r := range removed {
 			fmt.Println("removed", r)
 		}
+	case "backup":
+		err = cmdBackup(*out)
+	case "verify-backup":
+		err = cmdVerifyBackup(*from)
+	case "restore":
+		err = cmdRestore(*from)
+	case "gc-blobs":
+		err = cmdGCBlobs()
+	case "migrate":
+		err = cmdMigrate()
 	default:
 		usage()
 	}
@@ -106,7 +148,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: manactl {init|devcert|keygen|verify|repair|snapshot|rotate|drop-epoch|audit-prune} [flags]")
+	fmt.Fprintln(os.Stderr, "usage: manactl {init|devcert|keygen|verify|repair|snapshot|rotate|drop-epoch|audit-prune|backup|verify-backup|restore|gc-blobs|migrate} [flags]")
 	os.Exit(2)
 }
 
@@ -118,7 +160,7 @@ func withKeyring(fn func(kr *keyring.Keyring, pass []byte) error) error {
 		return err
 	}
 	defer clear(p)
-	kr, err := keyring.Open(filepath.Join(*data, "keyring.mbk"), p)
+	kr, err := keyring.Open(keyringFile(), p)
 	if err != nil {
 		return err
 	}
@@ -145,7 +187,7 @@ func cmdInit() error {
 }
 
 func serverID() (string, error) {
-	b, err := os.ReadFile(filepath.Join(*data, "keyring.mbk"))
+	b, err := os.ReadFile(keyringFile())
 	if err != nil {
 		return "", err
 	}
@@ -189,7 +231,16 @@ func cmdKeygen(user, out string) error {
 
 // cmdVerify 는 서버 기동과 같은 검증을 쓰기 없이 수행한다.
 func cmdVerify() error {
-	return withKeyring(func(kr *keyring.Keyring, _ []byte) error {
+	return withKeyring(func(kr *keyring.Keyring, _ []byte) error { return verifyData(kr) })
+}
+
+func verifyData(kr *keyring.Keyring) error {
+	if f, ok, err := app.ReadFormat(*data); err != nil {
+		return err
+	} else if ok && f != app.CurrentFormat {
+		return fmt.Errorf("data format %+v differs from this binary (%+v)", f, app.CurrentFormat)
+	}
+	{
 		sk, err := kr.SigningKey()
 		if err != nil {
 			return err
@@ -228,14 +279,44 @@ func cmdVerify() error {
 		if err != nil {
 			return err
 		}
-		if _, err := event.Load(l, []event.Component{doc.NewStore(ks, filepath.Join(*data, "blobs")), reg, acl.NewPolicy(), ks}); err != nil {
+		docs := doc.NewStore(ks, filepath.Join(*data, "blobs"))
+		if _, err := event.Load(l, []event.Component{docs, reg, acl.NewPolicy(), notify.New(ks), ks}); err != nil {
 			return err
+		}
+		orphans, err := app.OrphanBlobs(filepath.Join(*data, "blobs"), docs.Blobs())
+		if err != nil {
+			return err
+		}
+		lastOrphans = orphans
+		if len(orphans) > 0 {
+			fmt.Printf("  warning: %d orphan blob files (not referenced by any document; `manactl gc-blobs` removes them)\n", len(orphans))
 		}
 		fmt.Printf("ok: %d records, head seq=%d mac=%x…, %d checkpoints matched, last snapshot seq=%d\n", seq, seq, head[:8], ver.Matched(), l.LastSnapshot())
 		for k, n := range kinds {
 			fmt.Printf("  kind %#04x: %d\n", uint16(k), n)
 		}
 		fmt.Printf("  key epochs in use: %v (current %d)\n", keys(l.Epochs()), kr.CurrentEpoch())
+		return nil
+	}
+}
+
+// lastOrphans 는 마지막 verifyData 가 찾은 고아 blob(gc-blobs 가 쓴다).
+var lastOrphans []string
+
+// cmdGCBlobs 는 전체 검증을 통과한 뒤 어떤 문서도 가리키지 않는 blob 파일을 지운다(서버 중지 상태).
+// 고아 blob 은 업로드 중 실패나 파기 후 삭제 실패로 남는다. 내용은 이미 봉인되어 있어 읽을 수 없지만 공간을 차지한다.
+func cmdGCBlobs() error {
+	return withKeyring(func(kr *keyring.Keyring, _ []byte) error {
+		if err := verifyData(kr); err != nil {
+			return err
+		}
+		for _, name := range lastOrphans {
+			if err := os.Remove(filepath.Join(*data, "blobs", name)); err != nil {
+				return err
+			}
+			fmt.Println("removed", name)
+		}
+		fmt.Printf("%d orphan blobs removed\n", len(lastOrphans))
 		return nil
 	})
 }
@@ -309,7 +390,7 @@ func cmdRotate() error {
 		if err := os.Rename(path, path+".pre-rotate-"+stamp); err != nil {
 			return oldH, newH, 0, err
 		}
-		return oldH, newH, n, os.Rename(tmp, path)
+		return oldH, newH, n, fsutil.Replace(tmp, path)
 	}
 	storePath := filepath.Join(*data, "store.mbs")
 	if _, err := os.Stat(storePath); err == nil {
@@ -398,4 +479,89 @@ func writeNew(path string, b []byte) error {
 		return err
 	}
 	return f.Close()
+}
+
+// cmdBackup 은 멈춘 서버의 데이터로 서명된 백업을 만든다.
+func cmdBackup(out string) error {
+	if out == "" {
+		return errors.New("-out is required")
+	}
+	a, err := openApp()
+	if err != nil {
+		return err
+	}
+	defer a.Close()
+	m, err := a.Backup(out)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("backup written to %s: seq=%d, %d files. The keyring is NOT included; store it on separate media.\n", out, m.Body.Seq, len(m.Body.Files))
+	return nil
+}
+
+// cmdVerifyBackup 은 백업 목록의 서명·해시를 확인한 뒤, 백업 디렉터리를 데이터 디렉터리로 보고 전체 검증한다.
+func cmdVerifyBackup(from string) error {
+	if from == "" || *krPath == "" {
+		return errors.New("-from and -keyring are required")
+	}
+	return withKeyring(func(kr *keyring.Keyring, _ []byte) error {
+		sk, err := kr.SigningKey()
+		if err != nil {
+			return err
+		}
+		m, err := app.VerifyBackup(from, sk.Public())
+		if err != nil {
+			return err
+		}
+		fmt.Printf("manifest ok: created %s, seq=%d, %d files\n", m.Body.Created.Format(time.RFC3339), m.Body.Seq, len(m.Body.Files))
+		*data = from
+		return verifyData(kr)
+	})
+}
+
+// cmdRestore 는 검증된 백업을 빈 데이터 디렉터리로 복사한다.
+func cmdRestore(from string) error {
+	if from == "" {
+		return errors.New("-from is required")
+	}
+	return withKeyring(func(kr *keyring.Keyring, _ []byte) error {
+		sk, err := kr.SigningKey()
+		if err != nil {
+			return err
+		}
+		m, err := app.RestoreBackup(from, *data, sk, kr.ServerID, cpDirs)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("restored seq=%d (%d files) into %s\n", m.Body.Seq, len(m.Body.Files), *data)
+		if *krPath != "" && *krPath != filepath.Join(*data, "keyring.mbk") {
+			fmt.Printf("copy the keyring into place before starting: %s -> %s\n", *krPath, filepath.Join(*data, "keyring.mbk"))
+		}
+		fmt.Println("run `manactl verify` before starting the server.")
+		return nil
+	})
+}
+
+// cmdMigrate 는 데이터 형식 버전을 확인하고 필요한 변환을 적용한다(서버 중지 상태, 먼저 백업할 것).
+func cmdMigrate() error {
+	f, ok, err := app.ReadFormat(*data)
+	if err != nil {
+		return err
+	}
+	if ok {
+		fmt.Printf("data format: %+v\nbinary format: %+v\n", f, app.CurrentFormat)
+	}
+	p, err := passphrase("키링 패스프레이즈")
+	if err != nil {
+		return err
+	}
+	defer clear(p)
+	steps, err := app.Migrate(*data, p)
+	for _, s := range steps {
+		fmt.Println("applied:", s)
+	}
+	if err == nil && len(steps) == 0 {
+		fmt.Println("already current")
+	}
+	return err
 }

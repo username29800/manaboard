@@ -1,0 +1,35 @@
+# manaboard 설정 예시. 사용: manaboard -config /etc/manaboard/manaboard.conf
+# 형식: 이름 = 값 (명령줄 플래그 이름과 같다). 명령줄에 준 값이 이 파일보다 우선한다.
+# 비밀 값(패스프레이즈)은 이 파일에 넣지 말고, 권한 0600 파일이나 systemd-creds 경로만 준다.
+
+data            = /var/lib/manaboard
+addr            = 0.0.0.0:443
+origin          = https://wiki.example.com
+cert            = /etc/manaboard/tls/fullchain.pem
+key             = /etc/manaboard/tls/privkey.pem
+
+# 관리자(여러 줄 가능). 두 명 이상 두면 계정 복구에 두 사람 승인이 적용된다.
+admin           = alice
+admin           = bob
+
+# 체크포인트는 데이터와 다른 매체에도 남긴다(여러 줄 가능).
+checkpoint-dir  = /mnt/audit-media/manaboard-checkpoints
+
+# 자동 백업(키링은 포함되지 않는다 — 키링은 별도 매체에 따로 보관).
+backup-dir      = /mnt/backup/manaboard
+backup-every    = 24h
+backup-keep     = 14
+
+# 가입 방식: open | invite | closed, 승인 대기 상한
+signup          = invite
+max-pending     = 50
+
+# 사용자별 한도(관리자 제외, -1 = 제한 없음)
+quota-docs       = 1000
+quota-file-bytes = 2147483648
+
+# 리버스 프록시 뒤에 둘 때만: 프록시의 주소 대역(여러 줄 가능)
+# trusted-proxy  = 10.0.0.0/8
+
+# 모니터링(루프백 전용)
+metrics-addr    = 127.0.0.1:9464

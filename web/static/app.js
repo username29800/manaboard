@@ -7,6 +7,10 @@
   const $ = (id) => document.getElementById(id);
   const page = document.body.dataset.page;
   const say = (id, msg) => { const el = $(id); if (el) el.textContent = msg; };
+  // 화면 언어의 문구(서버가 body 의 data-i18n 에 JSON 으로 넣는다). 없으면 한국어 기본 문구.
+  const MSG = (() => { try { return JSON.parse(document.body.dataset.i18n || "{}"); } catch (e) { return {}; } })();
+  const M = (key, fallback, ...args) => { let s = MSG[key] || fallback; for (const a of args) s = s.replace(/%[sd]/, String(a)); return s; };
+  window.mbMsg = M; // editor.js 와 공유
 
   async function api(path, body) {
     const r = await fetch(path, {
@@ -37,7 +41,7 @@
   // --- 확인 대화상자 (data-confirm) ---
   document.addEventListener("submit", (ev) => {
     const f = ev.target;
-    if (f.classList && f.classList.contains("mb-confirm") && !window.confirm(f.dataset.confirm || "계속할까요?")) {
+    if (f.classList && f.classList.contains("mb-confirm") && !window.confirm(f.dataset.confirm || M("confirm", "계속할까요?"))) {
       ev.preventDefault();
     }
   }, true);
@@ -49,21 +53,21 @@
       ev.preventDefault();
       const pass = $("passphrase");
       try {
-        say("status", "키 모듈을 불러오는 중…");
+        say("status", M("wasm", "키 모듈을 불러오는 중…"));
         await loadWasm();
         const keyText = await $("keyfile").files[0].text();
         const info = manakey.inspect(keyText);
         const user = $("user").value;
         if (info.user !== user) throw new Error("키 파일의 사용자 ID 가 다릅니다.");
         const ch = await api("/api/auth/challenge", { User: user, KeyID: info.kid });
-        say("status", "서명하는 중…");
+        say("status", M("signing", "서명하는 중…"));
         const sig = manakey.sign(keyText, pass.value, ch.message); // 개인키는 WASM 메모리 밖으로 나가지 않음
         pass.value = "";
         const res = await api("/api/auth/verify", { ID: ch.id, Signature: sig });
         location.assign(res.next || "/");
       } catch (e) {
         pass.value = "";
-        say("status", "로그인에 실패했습니다. " + (e.message && e.message.length < 80 ? e.message : ""));
+        say("status", M("loginfail", "로그인에 실패했습니다. ") + (e.message && e.message.length < 80 ? e.message : ""));
       }
     });
   }
@@ -74,9 +78,9 @@
     kg.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const p1 = $("kg-pass"), p2 = $("kg-pass2");
-      if (p1.value !== p2.value) { say("kg-status", "패스프레이즈 확인이 일치하지 않습니다."); return; }
+      if (p1.value !== p2.value) { say("kg-status", M("kgmismatch", "패스프레이즈 확인이 일치하지 않습니다.")); return; }
       try {
-        say("kg-status", "키를 만드는 중… (수 초 걸릴 수 있습니다)");
+        say("kg-status", M("kgworking", "키를 만드는 중… (수 초 걸릴 수 있습니다)"));
         await loadWasm();
         const out = manakey.generate(kg.dataset.server, kg.dataset.user, p1.value);
         p1.value = p2.value = "";
@@ -89,11 +93,11 @@
         a.remove();
         setTimeout(() => URL.revokeObjectURL(a.href), 10000);
         await api("/api/me/keys", { PublicKey: out.publicKey, Label: $("kg-label").value });
-        say("kg-status", "키 파일을 내려받고 등록했습니다. 안전한 곳에 보관하세요.");
+        say("kg-status", M("kgdone", "키 파일을 내려받고 등록했습니다. 안전한 곳에 보관하세요."));
         setTimeout(() => location.assign("/me?ok=key-added"), 1500);
       } catch (e) {
         p1.value = p2.value = "";
-        say("kg-status", "실패했습니다: " + e.message);
+        say("kg-status", M("failed", "실패했습니다: ") + e.message);
       }
     });
   }
@@ -119,7 +123,7 @@
         });
         location.assign(res.next || "/");
       } catch (e) {
-        say("status", "보안 키 인증에 실패했습니다.");
+        say("status", M("wa.loginfail", "보안 키 인증에 실패했습니다."));
       }
     });
   }
@@ -142,7 +146,7 @@
           attestationObject: b64u.enc(cred.response.attestationObject), label: $("wa-label").value });
         location.assign("/me?ok=wa-added");
       } catch (e) {
-        say("wa-status", "보안 키 등록에 실패했습니다.");
+        say("wa-status", M("wa.regfail", "보안 키 등록에 실패했습니다."));
       }
     });
   }
@@ -158,22 +162,27 @@
     try { saved = JSON.parse(localStorage.getItem("mb.transparency") || "null"); } catch (e) { saved = null; }
     const warn = (msg) => { el.textContent = "⚠ " + msg; el.classList.add("mb-danger"); };
     if (saved && saved.pub !== t.publicKey) {
-      warn("서버 신원 키가 이전 방문 때와 다릅니다. 관리자에게 확인하세요.");
+      warn(M("serverkey", "경고: 서버 서명 키가 바뀌었습니다. 관리자에게 확인하세요."));
       return;
     }
-    if (saved && cp.seq < saved.seq && cp.rebase_from_head === undefined) {
-      warn("저장소 기록이 이전 방문 때보다 짧습니다(seq " + cp.seq + " < " + saved.seq + "). 기록이 되돌려졌을 수 있습니다.");
-      return;
+    // seq 가 줄었다 = 기록이 되돌려졌다. 운영자가 서명한 rebase(백업 복원)라도 사용자에게는 반드시 알린다.
+    // 경고를 본 뒤에는 새 상태를 기억한다(같은 사건으로 매번 경고하지 않되, 숨길 수는 없다).
+    let rolled = "";
+    if (saved && cp.seq < saved.seq) {
+      rolled = cp.rebase_from_seq
+        ? M("rebased", "알림: 운영자가 서버 기록을 seq %s 에서 %s 로 되돌렸다고 서명으로 밝혔습니다(백업 복원).", cp.rebase_from_seq, cp.seq)
+        : M("rollback", "경고: 서버 기록이 예전 상태로 되돌려졌습니다(seq %s → %s). 관리자에게 알리세요.", saved.seq, cp.seq);
     }
     // 서명 검증은 키 모듈이 이미 로드된 화면(로그인·마이페이지)에서만 수행한다.
     if (typeof Go !== "undefined") {
       try {
         await loadWasm();
-        if (!manakey.verifyCheckpoint(JSON.stringify(t.checkpoint), t.publicKey)) { warn("체크포인트 서명이 올바르지 않습니다."); return; }
+        if (!manakey.verifyCheckpoint(JSON.stringify(t.checkpoint), t.publicKey)) { warn(M("badsig", "체크포인트 서명이 올바르지 않습니다.")); return; }
       } catch (e) { /* 키 모듈 없음 */ }
     }
     localStorage.setItem("mb.transparency", JSON.stringify({ pub: t.publicKey, seq: cp.seq, head: cp.head }));
-    el.textContent = "저장소 체크포인트 seq " + cp.seq + " · 서버 키 " + t.publicKey.slice(-12);
+    if (rolled) { warn(rolled); return; }
+    el.textContent = M("checkpoint", "저장소 체크포인트 seq %s · 서버 키 %s", cp.seq, t.publicKey.slice(-12));
   })();
 
   void page;

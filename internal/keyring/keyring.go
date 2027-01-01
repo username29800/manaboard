@@ -24,6 +24,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"manaboard/internal/fsutil"
 	"os"
 	"slices"
 	"strconv"
@@ -33,7 +34,10 @@ import (
 	"manaboard/internal/crypto/seal"
 )
 
-const formatVersion = 2
+const formatVersion = FormatVersion
+
+// FormatVersion 은 키링 파일 형식 버전.
+const FormatVersion = 2
 
 // Keyring 은 풀린 서버 키 묶음.
 type Keyring struct {
@@ -152,21 +156,7 @@ func (k *Keyring) save(path string, passphrase []byte) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(b); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	f.Close()
-	return os.Rename(tmp, path)
+	return fsutil.WriteAtomic(path, b, 0o600)
 }
 
 // Rotate 는 새 데이터 epoch 를 만들고 현재 epoch 로 지정한다. 이후 새 레코드는 새 키로 암호화된다.

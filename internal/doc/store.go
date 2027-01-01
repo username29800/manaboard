@@ -40,6 +40,8 @@ var (
 	ErrBadTag     = errors.New("doc: unknown tag")
 	ErrNotAuthor  = errors.New("doc: only the author may edit this article")
 	ErrBadSubject = errors.New("doc: invalid subthread id")
+	ErrTrashed    = errors.New("doc: document is in the trash")
+	ErrNotTrashed = errors.New("doc: document is not in the trash")
 )
 
 // 크기 상한.
@@ -68,7 +70,23 @@ type Document struct {
 	Tags     []string                          // 이 워크스페이스에서 쓸 수 있는 태그(base, latest + 승인된 것)
 	TagReqs  []TagRequest
 	CatLog   []CatEvent
-	links    map[string]float64 // 최신 리비전의 나가는 링크 → 가중치
+	// SealID 는 봉인 AAD 로 쓰는 고정 ID(처음 만든 ID). 이름을 바꿔도 기존 봉인을 그대로 열 수 있게 한다.
+	SealID  string
+	Trashed *Trash
+	links   map[string]float64 // 최신 리비전의 나가는 링크 → 가중치
+}
+
+// Trash 는 휴지통에 넣은 기록.
+type Trash struct {
+	By string    `json:"by"`
+	At time.Time `json:"at"`
+}
+
+func (d *Document) sealID() string {
+	if d.SealID != "" {
+		return d.SealID
+	}
+	return d.ID
 }
 
 // Latest 는 최신 리비전.
@@ -89,12 +107,13 @@ type Store struct {
 	sink      event.Sink
 	backlinks map[string]map[string]float64 // 대상 → 출처 → 가중치
 	members   map[string]map[string]bool    // 주 분류 → 소속 문서
+	redirects map[string]string             // 바뀌기 전 ID → 지금 ID
 }
 
 // NewStore 는 빈 저장소를 만든다.
 func NewStore(keys *keystore.Store, blobDir string) *Store {
 	return &Store{docs: map[string]*Document{}, gens: map[string]int{}, keys: keys, blobDir: blobDir,
-		backlinks: map[string]map[string]float64{}, members: map[string]map[string]bool{}}
+		backlinks: map[string]map[string]float64{}, members: map[string]map[string]bool{}, redirects: map[string]string{}}
 }
 
 // AttachSink 는 재생 후 호출한다.
@@ -143,6 +162,12 @@ type (
 		Doc string     `json:"doc"`
 		Req TagRequest `json:"req"`
 	}
+	evRenamed struct {
+		From string    `json:"from"`
+		To   string    `json:"to"`
+		By   string    `json:"by"`
+		At   time.Time `json:"at"`
+	}
 )
 
 func (s *Store) commitLocked(kind store.Kind, ev any) error {
@@ -184,6 +209,7 @@ func (s *Store) applyLocked(kind store.Kind, payload []byte) error {
 			return ErrExists
 		}
 		d := &Document{ID: e.ID, Type: e.Type, Created: e.At, Creator: e.By, DEK: e.DEK, NextN: 1, links: map[string]float64{}}
+		delete(s.redirects, e.ID) // 같은 이름으로 새 문서를 만들면 옛 넘겨주기는 사라진다
 		if e.Type == TypeWorkspace {
 			d.Files = map[string]map[string]FileVersion{}
 			d.Tags = []string{TagBase, TagLatest}
@@ -291,6 +317,26 @@ func (s *Store) applyLocked(kind store.Kind, payload []byte) error {
 			}
 		}
 		return ErrBadTag
+	case event.DocRenamed:
+		var e evRenamed
+		if err := dec(&e); err != nil {
+			return err
+		}
+		return s.applyRename(e)
+	case event.DocTrashed, event.DocRestored:
+		var e evPurged
+		if err := dec(&e); err != nil {
+			return err
+		}
+		d, ok := s.docs[e.ID]
+		if !ok {
+			return ErrNotFound
+		}
+		if kind == event.DocTrashed {
+			d.Trashed = &Trash{By: e.By, At: e.At}
+		} else {
+			d.Trashed = nil
+		}
 	default:
 		return fmt.Errorf("doc: unknown event kind %#04x", uint16(kind))
 	}
@@ -363,7 +409,7 @@ func (s *Store) sealLocked(d *Document, purpose string, plaintext []byte) ([]byt
 	if err != nil || k == nil {
 		return append([]byte(nil), plaintext...), err
 	}
-	return k.Seal("doc/"+purpose, []byte(d.ID), plaintext)
+	return k.Seal("doc/"+purpose, []byte(d.sealID()), plaintext)
 }
 
 func (s *Store) openLocked(d *Document, sealed []byte, purpose string) (string, error) {
@@ -374,7 +420,7 @@ func (s *Store) openLocked(d *Document, sealed []byte, purpose string) (string, 
 	if k == nil {
 		return string(sealed), nil
 	}
-	pt, err := k.Open("doc/"+purpose, []byte(d.ID), sealed)
+	pt, err := k.Open("doc/"+purpose, []byte(d.sealID()), sealed)
 	if err != nil {
 		return "", fmt.Errorf("doc: content authentication failed: %w", err)
 	}
@@ -394,10 +440,11 @@ type Info struct {
 	Editor   string
 	Meta     Meta
 	Articles int
+	Trashed  *Trash
 }
 
 func (d *Document) info() Info {
-	in := Info{ID: d.ID, Type: d.Type, Created: d.Created, Creator: d.Creator, Articles: len(d.Articles)}
+	in := Info{ID: d.ID, Type: d.Type, Created: d.Created, Creator: d.Creator, Articles: len(d.Articles), Trashed: d.Trashed}
 	if l := d.Latest(); l != nil {
 		in.Rev, in.Updated, in.Editor, in.Meta = l.Rev, l.Time, l.Author, l.Meta
 	}
@@ -466,7 +513,9 @@ func (s *Store) List() []Info {
 	defer s.mu.RUnlock()
 	out := make([]Info, 0, len(s.docs))
 	for _, d := range s.docs {
-		out = append(out, d.info())
+		if d.Trashed == nil {
+			out = append(out, d.info())
+		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
@@ -553,9 +602,21 @@ func (s *Store) Graph(id string, n int) []WeightedEdge {
 func (s *Store) Backlinks(id string) []string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	seen := map[string]bool{}
 	var out []string
-	for from := range s.backlinks[id] {
-		out = append(out, from)
+	add := func(m map[string]float64) {
+		for from := range m {
+			if x, ok := s.docs[from]; ok && x.Trashed == nil && !seen[from] {
+				seen[from] = true
+				out = append(out, from)
+			}
+		}
+	}
+	add(s.backlinks[id])
+	for old, to := range s.redirects { // 옛 이름으로 건 링크도 이 문서로 온다
+		if to == id {
+			add(s.backlinks[old])
+		}
 	}
 	sort.Strings(out)
 	return out
@@ -567,7 +628,9 @@ func (s *Store) Members(category string) []string {
 	defer s.mu.RUnlock()
 	var out []string
 	for d := range s.members[category] {
-		out = append(out, d)
+		if x, ok := s.docs[d]; ok && x.Trashed == nil {
+			out = append(out, d)
+		}
 	}
 	sort.Strings(out)
 	return out
@@ -692,6 +755,9 @@ func (s *Store) Revise(id, by string, baseRev int, content string, meta Meta, co
 	if !ok {
 		return 0, ErrNotFound
 	}
+	if d.Trashed != nil {
+		return 0, ErrTrashed
+	}
 	if baseRev != len(d.Revs) {
 		return 0, ErrConflict
 	}
@@ -797,6 +863,9 @@ func (s *Store) Post(docID, by string, req PostRequest) (Index, error) {
 	if d.Type != TypeForum && d.Type != TypeWorkspace {
 		return Index{}, ErrWrongType // 주 분류 로그는 시스템만 쓴다
 	}
+	if d.Trashed != nil {
+		return Index{}, ErrTrashed
+	}
 	var idx Index
 	sub := ""
 	switch req.Kind {
@@ -858,6 +927,132 @@ func (s *Store) Post(docID, by string, req PostRequest) (Index, error) {
 	}
 	a := Article{IndexText: idx.String(), Subthread: sub, Author: by, Time: time.Now().UTC(), Sealed: sealed}
 	return idx, s.commitLocked(event.ArticlePosted, evArticle{Doc: docID, Article: a})
+}
+
+// Usage 는 사용자가 만든 문서 수와, 지금 어떤 태그로든 가리켜지는 첨부 중 그 사용자가 올린 것의 총 크기.
+// (같은 blob 을 여러 태그가 가리키면 한 번만 센다. 휴지통의 문서도 센다 — 되살릴 수 있으므로.)
+func (s *Store) Usage(user string) (docs int, fileBytes int64) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, d := range s.docs {
+		if d.Creator == user {
+			docs++
+		}
+		seen := map[string]bool{}
+		for _, tags := range d.Files {
+			for _, v := range tags {
+				if v.Author == user && !seen[v.Blob] {
+					seen[v.Blob] = true
+					fileBytes += v.Size
+				}
+			}
+		}
+	}
+	return
+}
+
+// Stats 는 모니터링용 전체 수치.
+type Stats struct {
+	Docs, Trashed, Articles, Files int
+	FileBytes                      int64
+}
+
+// Stats 는 전체 문서·글·첨부 수를 센다.
+func (s *Store) Stats() Stats {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var st Stats
+	for _, d := range s.docs {
+		st.Docs++
+		if d.Trashed != nil {
+			st.Trashed++
+		}
+		st.Articles += len(d.Articles)
+		seen := map[string]bool{}
+		for _, tags := range d.Files {
+			for _, v := range tags {
+				if !seen[v.Blob] {
+					seen[v.Blob] = true
+					st.Files++
+					st.FileBytes += v.Size
+				}
+			}
+		}
+	}
+	return st
+}
+
+// Blobs 는 지금 어떤 문서·태그가 가리키는 blob ID 전체(고아 blob 점검용).
+func (s *Store) Blobs() map[string]bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := map[string]bool{}
+	for _, d := range s.docs {
+		for _, tags := range d.Files {
+			for _, v := range tags {
+				out[v.Blob] = true
+			}
+		}
+	}
+	return out
+}
+
+// ArticleText 는 검색용으로 복호화한 글.
+type ArticleText struct {
+	Seq       int
+	Index     string
+	Subthread string
+	Author    string
+	Text      string
+}
+
+// ArticleTexts 는 문서의 모든 사용자 글을 복호화해 돌려준다(전문 검색용, 잠금은 복호화 전후로만 짧게).
+func (s *Store) ArticleTexts(docID string) ([]ArticleText, error) {
+	s.mu.RLock()
+	d, ok := s.docs[docID]
+	if !ok {
+		s.mu.RUnlock()
+		return nil, ErrNotFound
+	}
+	type item struct {
+		a      Article
+		sealed []byte
+	}
+	var items []item
+	for _, a := range d.Articles {
+		if !a.System {
+			items = append(items, item{*a, a.Sealed})
+		}
+	}
+	s.mu.RUnlock()
+	out := make([]ArticleText, 0, len(items))
+	for _, it := range items {
+		s.mu.RLock()
+		txt, err := s.openLocked(d, it.sealed, "article")
+		s.mu.RUnlock()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ArticleText{Seq: it.a.Seq, Index: it.a.IndexText, Subthread: it.a.Subthread, Author: it.a.Author, Text: txt})
+	}
+	return out, nil
+}
+
+// TargetAuthor 는 일반 인덱스 n(0 = 헤드) 글의 작성자(답장 알림용).
+func (s *Store) TargetAuthor(docID string, n uint64) (string, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	d, ok := s.docs[docID]
+	if !ok {
+		return "", false
+	}
+	if n == 0 {
+		return d.Creator, true
+	}
+	if t := d.findNormal(n); t != nil {
+		return t.Author, true
+	}
+	return "", false
 }
 
 // ArticleView 는 화면용 글.
@@ -985,6 +1180,9 @@ func (s *Store) PutFile(docID, name, tag, by, mime string, data []byte) error {
 	}
 	if d.Type != TypeWorkspace {
 		return ErrWrongType
+	}
+	if d.Trashed != nil {
+		return ErrTrashed
 	}
 	known := false
 	for _, t := range d.Tags {
@@ -1212,12 +1410,15 @@ type snapDoc struct {
 	Tags     []string                          `json:"tags,omitempty"`
 	TagReqs  []TagRequest                      `json:"tagreqs,omitempty"`
 	CatLog   []CatEvent                        `json:"catlog,omitempty"`
+	SealID   string                            `json:"seal_id,omitempty"`
+	Trashed  *Trash                            `json:"trashed,omitempty"`
 }
 
 type snapStore struct {
-	Docs    []snapDoc                  `json:"docs"`
-	Gens    map[string]int             `json:"gens,omitempty"`
-	Members map[string]map[string]bool `json:"members,omitempty"`
+	Docs      []snapDoc                  `json:"docs"`
+	Gens      map[string]int             `json:"gens,omitempty"`
+	Members   map[string]map[string]bool `json:"members,omitempty"`
+	Redirects map[string]string          `json:"redirects,omitempty"`
 }
 
 func (s *Store) SnapshotName() string { return "doc" }
@@ -1225,10 +1426,10 @@ func (s *Store) SnapshotLock()        { s.mu.Lock() }
 func (s *Store) SnapshotUnlock()      { s.mu.Unlock() }
 
 func (s *Store) Snapshot() ([]byte, error) {
-	sn := snapStore{Gens: s.gens, Members: s.members}
+	sn := snapStore{Gens: s.gens, Members: s.members, Redirects: s.redirects}
 	for _, d := range s.docs {
 		sn.Docs = append(sn.Docs, snapDoc{ID: d.ID, Type: d.Type, Created: d.Created, Creator: d.Creator, DEK: d.DEK, Revs: d.Revs,
-			Articles: d.Articles, NextN: d.NextN, Files: d.Files, Tags: d.Tags, TagReqs: d.TagReqs, CatLog: d.CatLog})
+			Articles: d.Articles, NextN: d.NextN, Files: d.Files, Tags: d.Tags, TagReqs: d.TagReqs, CatLog: d.CatLog, SealID: d.SealID, Trashed: d.Trashed})
 	}
 	sort.Slice(sn.Docs, func(i, j int) bool { return sn.Docs[i].ID < sn.Docs[j].ID })
 	return json.Marshal(sn)
@@ -1247,9 +1448,12 @@ func (s *Store) Restore(b []byte) error {
 	for k, v := range sn.Members {
 		s.members[k] = v
 	}
+	for k, v := range sn.Redirects {
+		s.redirects[k] = v
+	}
 	for _, x := range sn.Docs {
 		d := &Document{ID: x.ID, Type: x.Type, Created: x.Created, Creator: x.Creator, DEK: x.DEK, Revs: x.Revs,
-			Articles: x.Articles, NextN: x.NextN, Files: x.Files, Tags: x.Tags, TagReqs: x.TagReqs, CatLog: x.CatLog, links: map[string]float64{}}
+			Articles: x.Articles, NextN: x.NextN, Files: x.Files, Tags: x.Tags, TagReqs: x.TagReqs, CatLog: x.CatLog, SealID: x.SealID, Trashed: x.Trashed, links: map[string]float64{}}
 		for _, a := range d.Articles {
 			idx, err := ParseIndex(a.IndexText)
 			if err != nil {

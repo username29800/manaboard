@@ -121,3 +121,56 @@ polyline[class$="-line"] { stroke-width: 2.2; }
 .mb-island { border: 1px dashed var(--accent); border-radius: 6px; padding: .25rem; margin: .5rem 0; user-select: none; }
 .mb-preview { border: 1px solid var(--line); border-radius: 6px; padding: .75rem 1rem; min-height: 24rem; overflow: auto; }
 .mb-hidden { display: none !important; }
+
+/* 비교 */
+.mb-diff { width: 100%; border-collapse: collapse; margin: .75rem 0; font-size: .9em; }
+.mb-diff td { padding: 0 .4rem; vertical-align: top; border: 0; }
+.mb-diff code { white-space: pre-wrap; word-break: break-word; background: none; }
+.mb-diff .mb-ln { color: var(--muted); text-align: right; width: 3.5em; user-select: none; }
+.mb-diff .mb-sign { width: 1em; user-select: none; }
+.mb-diff tr.mb-add { background: color-mix(in srgb, #2ea043 18%, transparent); }
+.mb-diff tr.mb-del { background: color-mix(in srgb, var(--danger) 18%, transparent); }
+.mb-add-n { color: #2ea043; } .mb-del-n { color: var(--danger); }
+.mb-warn { border-color: var(--danger); }
+.mb-inline-details { display: inline-block; }
+.mb-inline-details[open] { display: block; }
+/* 화면 읽기 프로그램 전용 텍스트 */
+.mb-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* 쪽 나누기·검색 결과 */
+.mb-pager { display: flex; gap: 1rem; align-items: center; justify-content: center; margin: 1rem 0; }
+.mb-results li { margin: .6rem 0; }
+.mb-snippet { color: var(--muted); font-size: .9em; }
+.mb-snippet mark, .mb-results mark { background: color-mix(in srgb, #d29922 35%, transparent); color: inherit; }
+
+/* 접근성 */
+.mb-skip { position: absolute; left: .5rem; top: -3rem; background: var(--bg); border: 2px solid var(--accent); padding: .4rem .8rem; border-radius: 6px; z-index: 10; }
+.mb-skip:focus { top: .5rem; }
+main:focus { outline: none; }
+.mb-form label.mb-check, .mb-check { display: flex; gap: .5rem; align-items: center; }
+.mb-check input { width: auto; }
+.mb-count { display: inline-block; min-width: 1.4em; padding: 0 .35em; border-radius: 999px; background: var(--accent); color: var(--bg); font-size: .8em; text-align: center; }
+.mb-lang { display: inline-flex; gap: .4rem; align-items: center; margin-left: 1rem; }
+.mb-lang label { display: inline-flex; gap: .3rem; align-items: center; }
+.mb-scroll { overflow-x: auto; }
+.mb-inbox { padding-left: 1.2rem; } .mb-inbox li { margin: .35rem 0; } .mb-inbox time { color: var(--muted); font-size: .85em; margin-right: .4rem; }
+.mb-code code { font-size: 1.3rem; letter-spacing: .05em; user-select: all; word-break: break-all; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }
+@media (forced-colors: active) { .mb-count { border: 1px solid CanvasText; } button { border: 1px solid ButtonText; } }
+/* 손가락 입력: 누를 곳을 44px 이상으로 */
+@media (pointer: coarse) { button, .mb-nav a, select { min-height: 44px; } .mb-nav a { display: inline-flex; align-items: center; } }
+
+/* 좁은 화면 */
+@media (max-width: 40rem) {
+  main { padding: .75rem .75rem 3rem; }
+  .mb-top { padding: .5rem .75rem; gap: .5rem; }
+  .mb-search { order: 3; flex-basis: 100%; }
+  .mb-nav { flex-wrap: wrap; gap: .5rem; }
+  .mb-header-cols { flex-direction: column; gap: .75rem; }
+  .mb-graph-list, .mb-columns { columns: 1; }
+  table { font-size: .9rem; }
+  .mb-row { flex-direction: column; align-items: stretch; }
+  .mb-card { margin: 1.25rem auto; }
+  .mb-foot { display: flex; flex-direction: column; gap: .5rem; }
+  .mb-lang { margin-left: 0; }
+}

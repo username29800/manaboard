@@ -7,6 +7,7 @@
 (() => {
   const area = document.querySelector('textarea[data-editor="doc"]');
   if (!area) return;
+  const M = window.mbMsg || ((k, f) => f);
   const form = area.form;
   const box = area.closest(".mb-editor");
   const previewURL = box.dataset.preview;
@@ -36,7 +37,7 @@
   box.prepend(tabs);
   box.append(tools, wys, prev);
 
-  const cmd = (label, title, fn) => { const b = el("button", { type: "button", title, text: label }); b.addEventListener("click", () => { wys.focus(); fn(); }); tools.append(b); };
+  const cmd = (label, title, fn) => { const b = el("button", { type: "button", title, "aria-label": title, text: label }); b.addEventListener("click", () => { wys.focus(); fn(); }); tools.append(b); };
   const exec = (c, v) => document.execCommand(c, false, v);
   cmd("B", "굵게", () => exec("bold"));
   cmd("I", "기울임", () => exec("italic"));
@@ -49,11 +50,11 @@
   cmd("1.", "번호 목록", () => exec("insertOrderedList"));
   cmd("❝", "인용", () => exec("formatBlock", "blockquote"));
   cmd("[[ ]]", "문서 링크", () => {
-    const t = prompt("링크할 문서 ID (예: 문서#단락)");
+    const t = prompt(M("link.prompt", "링크할 문서 ID (예: 문서#단락)"));
     if (t) insertNode(el("a", { "data-wiki": t, href: "#", text: t }));
   });
   cmd("🔗", "외부 링크", () => {
-    const u = prompt("주소 (https://…)");
+    const u = prompt(M("url.prompt", "주소 (https://…)"));
     if (u && /^(https?:|mailto:)/i.test(u)) exec("createLink", u);
   });
   cmd("—", "구분선", () => exec("insertHorizontalRule"));
@@ -80,7 +81,7 @@
     if (m === mode) return;
     if (mode === "wysiwyg") area.value = domToMarkup(wys);
     mode = m;
-    for (const [k, b] of Object.entries(tabBtns)) b.classList.toggle("mb-on", k === m);
+    for (const [k, b] of Object.entries(tabBtns)) { b.classList.toggle("mb-on", k === m); b.setAttribute("aria-selected", String(k === m)); }
     area.classList.toggle("mb-hidden", m !== "source");
     area.closest("label").classList.toggle("mb-hidden", m !== "source");
     wys.classList.toggle("mb-hidden", m !== "wysiwyg");
@@ -90,10 +91,11 @@
     if (m === "preview") await preview();
   }
   tabBtns.source.classList.add("mb-on");
+  for (const [k, b] of Object.entries(tabBtns)) b.setAttribute("aria-selected", String(k === "source"));
   form.addEventListener("submit", () => { if (mode === "wysiwyg") area.value = domToMarkup(wys); });
 
   async function preview() {
-    prev.textContent = "렌더링 중…";
+    prev.textContent = M("rendering", "렌더링 중…");
     try {
       const doc = idInput ? idInput.value : new URL(previewURL, location.href).searchParams.get("doc");
       const r = await fetch("/api/preview", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ Doc: doc || "", Content: area.value }) });
@@ -195,9 +197,17 @@
       }
       const p = el("p");
       const para = [];
-      while (i < lines.length && lines[i].trim() !== "" && !/^(#{1,6}\s|>|```|~~~|[-*+]\s|\d+[.)]\s|\{\{)/.test(lines[i].trim())) para.push(lines[i++].trim());
+      while (i < lines.length && lines[i].trim() !== "" && !/^(#{1,6}\s|>|```|~~~|[-*+]\s|\d+[.)]\s|\{\{)/.test(lines[i].trim())) para.push(lines[i++]);
       if (para.length === 0) para.push(lines[i++]);
-      para.forEach((l, k) => { if (k) p.append(el("br")); inline(l, p); });
+      // 줄 끝의 `\` 나 공백 두 칸은 강제 줄바꿈, 그 밖의 줄바꿈은 원문 모양을 지키는 "부드러운" 줄바꿈.
+      let hard = false;
+      para.forEach((raw, k) => {
+        if (k) p.append(hard ? el("br") : el("br", { "data-soft": "1" }));
+        let l = raw.trim();
+        hard = /  $/.test(raw) || (/\\$/.test(l) && !/\\\\$/.test(l));
+        if (hard && l.endsWith("\\")) l = l.slice(0, -1);
+        inline(l, p);
+      });
       out.push(p); closeLists();
     }
     return out;
@@ -215,7 +225,7 @@
       else if (tag === "del" || tag === "s" || tag === "strike") s += "~~" + inner + "~~";
       else if (tag === "mark") s += "==" + inner + "==";
       else if (tag === "code") s += "`" + n.textContent + "`";
-      else if (tag === "br") s += "\\\n";
+      else if (tag === "br") s += n.dataset.soft ? "\n" : "\\\n";
       else if (tag === "a" && n.dataset.wiki) s += n.textContent === n.dataset.wiki ? "[[" + n.dataset.wiki + "]]" : "[[" + n.dataset.wiki + "|" + n.textContent + "]]";
       else if (tag === "a") s += "[" + inner + "](" + n.getAttribute("href") + ")";
       else s += inner;

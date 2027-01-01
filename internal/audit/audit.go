@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -202,4 +203,55 @@ func (l *Log) Close() error {
 		return nil
 	}
 	return l.cur.Close()
+}
+
+// CopyTo 는 감사 로그 전체를 dir 에 복사한다(온라인 백업용). 현재 월 파일은 fsync 된 앞부분만 복사한다.
+// 반환값은 복사한 파일 이름 목록.
+func (l *Log) CopyTo(dir string) ([]string, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	cur := filepath.Base(l.fileFor(l.month))
+	ents, err := os.ReadDir(l.dir)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, e := range ents {
+		n := e.Name()
+		if e.IsDir() || !strings.HasPrefix(n, "audit-") || !strings.HasSuffix(n, ".mbs") {
+			continue
+		}
+		dst := filepath.Join(dir, n)
+		if n == cur {
+			if _, _, err := l.cur.CopyTo(dst); err != nil {
+				return nil, err
+			}
+		} else if err := copyFile(filepath.Join(l.dir, n), dst); err != nil {
+			return nil, err
+		}
+		names = append(names, n)
+	}
+	return names, nil
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err = io.Copy(out, in); err == nil {
+		err = out.Sync()
+	}
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }

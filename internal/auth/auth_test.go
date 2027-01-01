@@ -2,6 +2,7 @@ package auth
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,7 +27,7 @@ func newRegistry(t *testing.T) *Registry {
 func TestAccountLifecycleAndLogin(t *testing.T) {
 	reg := newRegistry(t)
 	const pw = "backup password long enough"
-	if err := reg.Register("alice", pw); err != nil {
+	if err := reg.Register("alice", pw, ""); err != nil {
 		t.Fatal(err)
 	}
 	if reg.CheckBackupPassword("alice", pw) == nil {
@@ -86,7 +87,7 @@ func TestAccountLifecycleAndLogin(t *testing.T) {
 
 func TestKeyLimit(t *testing.T) {
 	reg := newRegistry(t)
-	reg.Register("bob", "backup password long enough")
+	reg.Register("bob", "backup password long enough", "")
 	reg.Approve("bob", "test")
 	for i := range MaxKeysPerAccount + 1 {
 		k, _ := hybridsig.Generate()
@@ -136,5 +137,51 @@ func TestRateLimiter(t *testing.T) {
 	}
 	if !r.Allow("other") {
 		t.Fatal("keys not isolated")
+	}
+}
+
+func TestSessionListAndRevoke(t *testing.T) {
+	s := NewSessionStore(seal.NewKey())
+	a := s.Create("u", "k1", ScopeFull)
+	b := s.Create("u", "k2", ScopeFull)
+	c := s.Create("u", "", ScopeEnrollment)
+	other := s.Create("v", "", ScopeFull)
+	s.Annotate(a, "192.0.2.0/24", "Chrome · Windows")
+	list := s.List("u", a)
+	if len(list) != 3 {
+		t.Fatalf("%d sessions", len(list))
+	}
+	var handleB string
+	for _, x := range list {
+		if x.Current != (x.KeyID == "k1") {
+			t.Fatal("current flag wrong")
+		}
+		if x.KeyID == "k2" {
+			handleB = x.Handle
+		}
+		if strings.Contains(a, x.Handle) || strings.Contains(b, x.Handle) {
+			t.Fatal("handle reveals token")
+		}
+	}
+	if !s.RevokeHandle("u", handleB) {
+		t.Fatal("revoke by handle")
+	}
+	if _, ok := s.Get(b); ok {
+		t.Fatal("revoked session alive")
+	}
+	if s.RevokeHandle("v", list[0].Handle) {
+		t.Fatal("revoked another user's session")
+	}
+	if n := s.RevokeOthers("u", a); n != 1 {
+		t.Fatalf("revoke others = %d", n)
+	}
+	if _, ok := s.Get(c); ok {
+		t.Fatal("other session alive")
+	}
+	if _, ok := s.Get(a); !ok {
+		t.Fatal("current session revoked")
+	}
+	if _, ok := s.Get(other); !ok {
+		t.Fatal("other user's session revoked")
 	}
 }

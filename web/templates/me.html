@@ -1,69 +1,92 @@
 {{define "me"}}
 {{with .Data}}
-<h1>마이페이지 <small class="mb-muted">{{.Account.ID}} · {{.ScopeName}}</small></h1>
+<h1>{{t "me.title"}} <small class="mb-muted">{{.Account.ID}} · {{.ScopeName}}</small></h1>
 
-<section aria-labelledby="keys">
-  <h2 id="keys">키 파일 <small>({{len .Account.Keys}}/{{.MaxKeys}})</small></h2>
-  {{if .Account.Keys}}
+{{if .Full}}<p class="mb-muted">{{t "me.usage"}}: {{t "me.usage.docs" .Usage.Docs (limit .Usage.DocsLimit (t "me.usage.unlimited"))}} · {{t "me.usage.files" (bytes .Usage.FileBytes) (limit .Usage.FileBytesLimit (t "me.usage.unlimited"))}}</p>{{end}}
+
+<section aria-labelledby="sessions-h" id="sessions">
+  <h2 id="sessions-h">{{t "me.sessions"}}</h2>
+  <div class="mb-scroll">
   <table>
-    <thead><tr><th>이름</th><th>키 ID</th><th>등록</th><th></th></tr></thead>
+    <thead><tr><th scope="col">{{t "me.sessions.device"}}</th><th scope="col">{{t "me.sessions.method"}}</th><th scope="col">{{t "me.sessions.net"}}</th><th scope="col">{{t "me.sessions.created"}}</th><th scope="col">{{t "me.sessions.seen"}}</th><th scope="col"><span class="mb-sr">{{t "common.actions"}}</span></th></tr></thead>
     <tbody>
-    {{range .Account.Keys}}
-      <tr><td>{{.Label}}</td><td><code>{{shortID .KeyID}}</code></td><td>{{fmtTime .Created}}</td>
-        <td><form method="post" action="/me/keys/revoke" class="mb-inline"><input type="hidden" name="kid" value="{{.KeyID}}"><button type="submit" class="mb-danger">폐기</button></form></td></tr>
+    {{range .Sessions}}
+      <tr><td>{{if .Agent}}{{.Agent}}{{else}}{{t "me.sessions.unknown"}}{{end}}{{if .Current}} <strong>{{t "me.sessions.current"}}</strong>{{end}}</td>
+        <td>{{if eq .Scope 2}}{{t "me.sessions.key"}}{{else if eq .Scope 1}}{{t "me.sessions.backup"}}{{else}}{{t "me.sessions.pending"}}{{end}}</td>
+        <td>{{.Net}}</td><td>{{fmtTime .Created}}</td><td>{{fmtTime .LastSeen}}</td>
+        <td>{{if not .Current}}<form method="post" action="/me/sessions" class="mb-inline"><input type="hidden" name="handle" value="{{.Handle}}"><button type="submit">{{t "me.sessions.logout"}}</button></form>{{end}}</td></tr>
     {{end}}
     </tbody>
   </table>
-  {{else}}<p>등록된 키 파일이 없습니다.</p>{{end}}
+  </div>
+  {{if gt (len .Sessions) 1}}<form method="post" action="/me/sessions" class="mb-inline"><button type="submit">{{t "me.sessions.others"}}</button></form>{{end}}
+  <p class="mb-muted">{{t "me.sessions.note"}}</p>
+</section>
+
+<section aria-labelledby="keys">
+  <h2 id="keys">{{t "me.keys"}} <small>({{len .Account.Keys}}/{{.MaxKeys}})</small></h2>
+  {{if .Account.Keys}}
+  <div class="mb-scroll">
+  <table>
+    <thead><tr><th scope="col">{{t "me.keys.name"}}</th><th scope="col">{{t "me.keys.id"}}</th><th scope="col">{{t "me.keys.created"}}</th><th scope="col"><span class="mb-sr">{{t "common.actions"}}</span></th></tr></thead>
+    <tbody>
+    {{range .Account.Keys}}
+      <tr><td>{{.Label}}</td><td><code>{{shortID .KeyID}}</code></td><td>{{fmtTime .Created}}</td>
+        <td><form method="post" action="/me/keys/revoke" class="mb-inline"><input type="hidden" name="kid" value="{{.KeyID}}"><button type="submit" class="mb-danger">{{t "me.keys.revoke"}}</button></form></td></tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}<p>{{t "me.keys.none"}}</p>{{end}}
 
   {{if lt (len .Account.Keys) .MaxKeys}}
-  <h3>새 키 파일 만들기</h3>
-  <p class="mb-muted">키는 이 브라우저 안에서 만들어지며 서버에는 공개키만 전송됩니다. 패스프레이즈를 잊으면 키 파일을 쓸 수 없습니다.</p>
+  <h3>{{t "me.keys.new"}}</h3>
+  <p class="mb-muted">{{t "me.keys.new.intro"}}</p>
   <form id="keygen-form" class="mb-form" data-server="{{.ServerID}}" data-user="{{.Account.ID}}">
-    <label>키 이름(예: 회사 노트북) <input id="kg-label" maxlength="64" required></label>
-    <label>키 파일 패스프레이즈 <small>(15자 이상)</small> <input id="kg-pass" type="password" autocomplete="new-password" minlength="15" required></label>
-    <label>패스프레이즈 확인 <input id="kg-pass2" type="password" autocomplete="new-password" minlength="15" required></label>
-    <button type="submit">키 파일 만들기</button>
+    <label>{{t "me.keys.label"}} <input id="kg-label" maxlength="64" required></label>
+    <label>{{t "me.keys.pass"}} <small>{{t "me.keys.pass.hint"}}</small> <input id="kg-pass" type="password" autocomplete="new-password" minlength="15" required></label>
+    <label>{{t "me.keys.pass2"}} <input id="kg-pass2" type="password" autocomplete="new-password" minlength="15" required></label>
+    <button type="submit">{{t "me.keys.submit"}}</button>
   </form>
-  <p id="kg-status" role="status"></p>
+  <p id="kg-status" role="status" aria-live="polite"></p>
   {{end}}
 </section>
 
 <section aria-labelledby="wa">
-  <h2 id="wa">2차 인증(보안 키·패스키)</h2>
-  <p class="mb-muted">등록하면 키 파일·백업 비밀번호 로그인 뒤에 보안 키 인증이 추가로 필요합니다. 피싱 사이트에서는 동작하지 않아 중계형 피싱을 막습니다.</p>
+  <h2 id="wa">{{t "me.wa"}}</h2>
+  <p class="mb-muted">{{t "me.wa.intro"}}</p>
   {{if .Account.WebAuthn}}
   <ul>
   {{range .Account.WebAuthn}}
     <li>{{.Label}} <small class="mb-muted">({{fmtTime .Created}})</small>
-      {{if $.Data.Full}}<form method="post" action="/me/webauthn/remove" class="mb-inline"><input type="hidden" name="id" value="{{b64 .ID}}"><button type="submit" class="mb-danger">삭제</button></form>{{end}}</li>
+      {{if $.Data.Full}}<form method="post" action="/me/webauthn/remove" class="mb-inline"><input type="hidden" name="id" value="{{b64 .ID}}"><button type="submit" class="mb-danger">{{t "me.wa.remove"}}</button></form>{{end}}</li>
   {{end}}
   </ul>
   {{end}}
   {{if .Full}}
-  <form id="wa-register" class="mb-form"><label>보안 키 이름 <input id="wa-label" maxlength="64" required></label><button type="submit">보안 키 등록</button></form>
-  <p id="wa-status" role="status"></p>
-  {{else}}<p class="mb-muted">보안 키 등록·삭제는 키 파일로 로그인했을 때만 할 수 있습니다.</p>{{end}}
+  <form id="wa-register" class="mb-form"><label>{{t "me.wa.label"}} <input id="wa-label" maxlength="64" required></label><button type="submit">{{t "me.wa.submit"}}</button></form>
+  <p id="wa-status" role="status" aria-live="polite"></p>
+  {{else}}<p class="mb-muted">{{t "me.wa.fullonly"}}</p>{{end}}
 </section>
 
 <section aria-labelledby="pw">
-  <h2 id="pw">백업 비밀번호 변경</h2>
+  <h2 id="pw">{{t "me.pw"}}</h2>
   <form method="post" action="/me/password" class="mb-form">
-    <label>현재 비밀번호 <input name="current" type="password" autocomplete="current-password" required></label>
-    <label>새 비밀번호 <input name="next" type="password" autocomplete="new-password" minlength="15" required></label>
-    <label>새 비밀번호 확인 <input name="next2" type="password" autocomplete="new-password" minlength="15" required></label>
-    <button type="submit">변경 (다른 기기의 로그인은 모두 끊깁니다)</button>
+    <label>{{t "me.pw.current"}} <input name="current" type="password" autocomplete="current-password" required></label>
+    <label>{{t "me.pw.new"}} <input name="next" type="password" autocomplete="new-password" minlength="15" required></label>
+    <label>{{t "me.pw.new2"}} <input name="next2" type="password" autocomplete="new-password" minlength="15" required></label>
+    <button type="submit">{{t "me.pw.submit"}}</button>
   </form>
 </section>
 
 {{if .Full}}
 <section aria-labelledby="del">
-  <h2 id="del">계정 삭제</h2>
-  <p class="mb-muted">계정의 인증 정보는 암호화 키 파기로 복구할 수 없게 지워집니다. 작성한 문서의 작성자 표기(아이디)는 남습니다.</p>
+  <h2 id="del">{{t "me.del"}}</h2>
+  <p class="mb-muted">{{t "me.del.intro"}}</p>
   <form method="post" action="/me/delete" class="mb-form">
-    <label>백업 비밀번호 <input name="password" type="password" autocomplete="current-password" required></label>
-    <label><input type="checkbox" name="confirm" value="yes" required> 되돌릴 수 없음을 이해했습니다</label>
-    <button type="submit" class="mb-danger">계정 삭제</button>
+    <label>{{t "me.del.pw"}} <input name="password" type="password" autocomplete="current-password" required></label>
+    <label class="mb-check"><input type="checkbox" name="confirm" value="yes" required> {{t "me.del.confirm"}}</label>
+    <button type="submit" class="mb-danger">{{t "me.del.submit"}}</button>
   </form>
 </section>
 {{end}}
@@ -73,6 +96,20 @@
 {{define "user"}}
 {{with .Data}}
 <h1>{{.ID}}</h1>
-<p>상태: {{.Status}} · 가입 {{fmtTime .Created}}</p>
+<p>{{t "user.status" .Status (fmtTime .Created)}}</p>
+{{end}}
+{{end}}
+
+{{define "inbox"}}
+<h1>{{t "inbox.title"}}</h1>
+{{with .Data}}
+{{if .Items}}
+<form method="post" action="/inbox/read" class="mb-inline"><button type="submit">{{t "inbox.readall"}}</button></form>
+<ul class="mb-inbox">
+  {{range .Items}}
+  <li><time>{{fmtTime .At}}</time> {{if .Href}}<a href="{{.Href}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{if .By}} <small>· {{.By}}</small>{{end}}</li>
+  {{end}}
+</ul>
+{{else}}<p class="mb-muted">{{t "inbox.empty"}}</p>{{end}}
 {{end}}
 {{end}}

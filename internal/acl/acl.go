@@ -443,3 +443,41 @@ func (p *Policy) RevokeObject(by, doc string) error {
 	}
 	return nil
 }
+
+// RenameDoc 은 문서 이름이 바뀔 때 그 문서를 대상으로 한 권한과 그 문서가 주체인 권한을 새 이름으로 옮긴다.
+// 시스템 작업이다(호출자가 문서 쓰기 권한을 먼저 확인). 옮긴 뒤 옛 이름의 권한은 없다.
+func (p *Policy) RenameDoc(by, from, to string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	type move struct {
+		who, nwho Principal
+		obj, nobj Object
+		perm      Perm
+	}
+	var todo []move
+	for who, m := range p.grants {
+		for obj, perm := range m {
+			nwho, nobj := who, obj
+			if who.Kind == DocPrincipal && who.ID == from {
+				nwho.ID = to
+			}
+			if obj.Doc == from {
+				nobj.Doc = to
+			}
+			if nwho != who || nobj != obj {
+				todo = append(todo, move{who, nwho, obj, nobj, perm})
+			}
+		}
+	}
+	for _, t := range todo {
+		if err := p.setLocked(by, t.who, t.obj, None); err != nil {
+			return err
+		}
+	}
+	for _, t := range todo {
+		if err := p.setLocked(by, t.nwho, t.nobj, t.perm); err != nil {
+			return err
+		}
+	}
+	return nil
+}

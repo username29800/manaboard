@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"sort"
 	"sync"
 	"time"
 
@@ -41,6 +42,16 @@ type Session struct {
 	Next     Scope // ScopePending2FA 일 때 2차 인증 후 부여할 범위
 	Created  time.Time
 	LastSeen time.Time
+	// Net·Agent 는 "내 로그인 기기" 화면용 대략 정보: 가명 처리된 네트워크 대역과 브라우저·OS 계열.
+	Net   string
+	Agent string
+}
+
+// SessionInfo 는 세션 목록 화면용 요약. Handle 은 토큰에서 거꾸로 알아낼 수 없는 식별자다.
+type SessionInfo struct {
+	Session
+	Handle  string
+	Current bool
 }
 
 // SessionStore 는 세션 저장소. 키는 HMAC(sessionKey, token) 이므로
@@ -94,8 +105,80 @@ func (s *SessionStore) Upgrade(token string) (string, Session, bool) {
 	}
 	s.Delete(token)
 	nt := s.Create(ss.UserID, ss.KeyID, ss.Next)
+	s.Annotate(nt, ss.Net, ss.Agent)
 	ns, _ := s.Get(nt)
 	return nt, ns, true
+}
+
+// Annotate 는 세션에 대략적인 접속 정보를 붙인다.
+func (s *SessionStore) Annotate(token, net, agent string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ss, ok := s.m[s.id(token)]; ok {
+		ss.Net, ss.Agent = net, agent
+	}
+}
+
+func handleOf(id [32]byte) string { return base64.RawURLEncoding.EncodeToString(id[:9]) }
+
+// List 는 사용자의 살아 있는 세션을 최근 사용 순으로 반환한다. current 는 지금 요청의 토큰.
+func (s *SessionStore) List(userID, current string) []SessionInfo {
+	cur := s.id(current)
+	now := s.now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []SessionInfo
+	for id, ss := range s.m {
+		if ss.UserID == userID && !s.expired(ss, now) {
+			out = append(out, SessionInfo{Session: *ss, Handle: handleOf(id), Current: id == cur})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].LastSeen.After(out[j].LastSeen) })
+	return out
+}
+
+// RevokeHandle 은 사용자의 세션 하나를 끝낸다.
+func (s *SessionStore) RevokeHandle(userID, handle string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, ss := range s.m {
+		if ss.UserID == userID && handleOf(id) == handle {
+			delete(s.m, id)
+			return true
+		}
+	}
+	return false
+}
+
+// RevokeOthers 는 current 를 뺀 사용자의 모든 세션을 끝낸다. 끝낸 수를 반환한다.
+func (s *SessionStore) RevokeOthers(userID, current string) int {
+	cur := s.id(current)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for id, ss := range s.m {
+		if ss.UserID == userID && id != cur {
+			delete(s.m, id)
+			n++
+		}
+	}
+	return n
+}
+
+// CountActive 는 살아 있는 세션 수와 그중 키 파일(Full) 세션 수(모니터링용).
+func (s *SessionStore) CountActive() (all, full int) {
+	now := s.now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, ss := range s.m {
+		if !s.expired(ss, now) {
+			all++
+			if ss.Scope == ScopeFull {
+				full++
+			}
+		}
+	}
+	return
 }
 
 // Get 은 유효한 세션을 반환하고 LastSeen 을 갱신한다.

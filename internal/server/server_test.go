@@ -135,7 +135,7 @@ func TestEndToEnd(t *testing.T) {
 
 	// 관리자 계정 준비 (실제 운영에서는 dev-bootstrap 대신 가입 → 다른 관리자 승인)
 	adminKey, _ := hybridsig.Generate()
-	must(t, e.a.Accounts.Register("admin", "operator backup passphrase value"))
+	must(t, e.a.Accounts.Register("admin", "operator backup passphrase value", ""))
 	must(t, e.a.Accounts.Approve("admin", "system:test"))
 	adminKID, err := e.a.Accounts.AddKey("admin", adminKey.Public(), "test")
 	must(t, err)

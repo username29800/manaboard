@@ -404,7 +404,7 @@ func table(lines []string) (*Block, int) {
 // AssignSectionIDs 는 ID 가 없는 제목 줄에 무작위 안정 ID({#s-xxxxxxxx})를 붙인 원문을 반환한다.
 // 저장 시 호출해, 제목을 고쳐도 단락 ID(=단락 권한의 대상)가 유지되게 한다.
 func AssignSectionIDs(src string) string {
-	lines := strings.Split(src, "\n")
+	lines := strings.Split(NormalizeNewlines(src), "\n")
 	inFence := ""
 	for i, l := range lines {
 		t := strings.TrimSpace(l)
@@ -481,13 +481,40 @@ func ExtractLinks(src string) []LinkRef {
 	return out
 }
 
+// NormalizeNewlines 는 CRLF·CR 줄바꿈을 LF 로 바꾼다. 브라우저는 textarea 를 CRLF 로 보내므로, 저장 전에
+// 반드시 거쳐야 제목 줄 끝의 \r 뒤에 단락 ID 가 붙는 일이 없다.
+func NormalizeNewlines(s string) string {
+	if !strings.Contains(s, "\r") {
+		return s
+	}
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+}
+
 // SplitSections 는 원문을 단락 ID → 그 단락의 원문으로 나눈다(코드 펜스 안의 '#' 줄은 제목이 아님).
 // 첫 제목 이전 부분은 "" 키. 단락별 쓰기 권한 검사에 쓴다.
 func SplitSections(src string) map[string]string {
 	out := map[string]string{}
+	eachSectionLine(src, func(sec, line string) { out[sec] += line + "\n" })
+	return out
+}
+
+// FilterSections 는 visible 이 거짓인 단락의 줄을 뺀 원문을 돌려준다(권한별 비교·검색용).
+func FilterSections(src string, visible func(sec string) bool) string {
+	var b strings.Builder
+	eachSectionLine(src, func(sec, line string) {
+		if visible(sec) {
+			b.WriteString(line)
+			b.WriteByte('\n')
+		}
+	})
+	return b.String()
+}
+
+// eachSectionLine 은 줄마다 그 줄이 속한 단락 ID 와 함께 fn 을 부른다.
+func eachSectionLine(src string, fn func(sec, line string)) {
 	cur, inFence := "", ""
 	seen := map[string]int{}
-	for _, line := range strings.Split(strings.ReplaceAll(src, "\r\n", "\n"), "\n") {
+	for _, line := range strings.Split(NormalizeNewlines(src), "\n") {
 		t := strings.TrimSpace(line)
 		if m := reFence.FindStringSubmatch(t); m != nil {
 			if inFence == "" {
@@ -508,7 +535,6 @@ func SplitSections(src string) map[string]string {
 				cur = id
 			}
 		}
-		out[cur] += line + "\n"
+		fn(cur, line)
 	}
-	return out
 }
