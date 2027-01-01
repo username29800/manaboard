@@ -416,8 +416,11 @@ type adminView struct {
 	AuditAction string
 	SignupMode  string
 	OpenInvites int
-	// 검색어와 잘린 여부(단락마다 최대 adminListMax 개만 보인다)
-	UserQ, DocQ, GrantQ         string
+	// 검색어·필터와 잘린 여부(단락마다 최대 adminListMax 개만 보인다)
+	UserQ                       string
+	DocF                        docFilter
+	GrantF                      grantFilter
+	DocTypes                    []doc.TypeCode
 	UsersMore, DocsMore, GrMore int
 }
 
@@ -452,7 +455,7 @@ func (s *Server) adminView(rc reqCtx, q url.Values) *adminView {
 	}
 	v := &adminView{Admins: s.a.Policy.Admins(), AuditActor: q.Get("actor"), AuditAction: q.Get("action"),
 		SignupMode: s.a.Cfg.SignupMode, OpenInvites: s.a.Accounts.OpenInvites(),
-		UserQ: strings.TrimSpace(q.Get("uq")), DocQ: strings.TrimSpace(q.Get("dq")), GrantQ: strings.TrimSpace(q.Get("gq"))}
+		UserQ: strings.TrimSpace(q.Get("uq")), DocF: parseDocFilter(q), GrantF: parseGrantFilter(q)}
 	if v.Pending.Visible, v.Pending.Writable = sec(app.SecNewAccounts); v.Pending.Visible {
 		v.Pending.Items, _ = s.a.PendingAccounts(u)
 	}
@@ -463,16 +466,15 @@ func (s *Server) adminView(rc reqCtx, q url.Values) *adminView {
 		})
 	}
 	if v.Documents.Visible, v.Documents.Writable = sec(app.SecDocuments); v.Documents.Visible {
-		v.Documents.Items, v.DocsMore = filterCap(s.a.Docs.List(), func(x doc.Info) bool {
-			return containsFold(x.ID, v.DocQ) || containsFold(x.Meta.Title, v.DocQ) || containsFold(x.Creator, v.DocQ)
-		})
+		v.Documents.Items, v.DocsMore = filterCap(s.a.Docs.List(), v.DocF.match)
+		for t := doc.TypeReference; t.Valid(); t++ {
+			v.DocTypes = append(v.DocTypes, t)
+		}
 		v.Trash = s.a.TrashedAs(who)
 	}
 	if v.Grants.Visible, v.Grants.Writable = sec(app.SecGrants); v.Grants.Visible {
 		all, _ := s.a.Grants(u)
-		v.Grants.Items, v.GrMore = filterCap(all, func(g acl.GrantEntry) bool {
-			return containsFold(g.Obj.Doc, v.GrantQ) || containsFold(principalString(g.Who), v.GrantQ) || containsFold(g.Obj.Section, v.GrantQ)
-		})
+		v.Grants.Items, v.GrMore = filterCap(all, v.GrantF.match)
 	}
 	if v.Tags.Visible, v.Tags.Writable = sec(app.SecTags); v.Tags.Visible {
 		v.Tags.Items = s.a.Docs.PendingTagRequests()

@@ -190,7 +190,7 @@ Enrollment ── /me 의 "읽기 전용으로 임시 로그인"(-temp-login, �
 | `/w/{문서}` (`?rev=`, `?sub=`, `?action=edit\|history\|diff`) | 문서 보기·편집·역사·비교 (POST: revert, rename, trash, restore, watch, unwatch) |
 | `/lang` (POST) | 화면 언어 선택(쿠키) |
 | `/files?d=&n=&t=` | 워크스페이스 파일(샌드박스 CSP, 안전한 이미지만 inline) |
-| `/w/system:acl` | ACL 시스템 문서(관리 화면) |
+| `/w/system:acl` | ACL 시스템 문서(관리 화면). 문서 목록 필터 `dq dtype dby dfield dfrom dto`, 권한 목록 필터 `gq gobj gwho gscope gr gw gx`(`internal/server/admin_filter.go`, 보이는 줄만 줄임) |
 | `/api/transparency` | 최신 서명 체크포인트 + 서버 공개키(로그인 불필요) |
 | `/api/v1/...` | 문서 JSON API(manacli·에이전트용). 아래 절 |
 

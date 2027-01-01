@@ -1,0 +1,183 @@
+package server
+
+import (
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"manaboard/internal/acl"
+	"manaboard/internal/doc"
+)
+
+// 관리 화면(ACL 시스템 데이터)의 문서·권한 목록 항목 필터.
+// 필터는 이미 읽을 수 있는 단락 안에서 보이는 줄만 줄인다. 권한 판단과는 무관하다.
+
+// maxFilterLen 은 필터 입력 하나의 최대 길이(바이트). 넘는 부분은 버린다.
+const maxFilterLen = 256
+
+const dateLayout = "2006-01-02"
+
+func filterValue(q url.Values, key string) string {
+	v := strings.TrimSpace(q.Get(key))
+	if len(v) > maxFilterLen {
+		v = strings.ToValidUTF8(v[:maxFilterLen], "")
+	}
+	return v
+}
+
+// docFilter 는 문서 목록 필터.
+type docFilter struct {
+	Q        string       // 문서 ID·제목·만든 사람 부분 일치
+	Type     doc.TypeCode // 0 = 전체
+	By       string       // 만든 사람 또는 최근 수정자(정확히)
+	Field    string       // 날짜 기준: "updated"(기본) | "created"
+	From, To string       // YYYY-MM-DD, 화면에 되돌려 줄 값(잘못된 값은 비운다)
+	from, to time.Time    // [from, to) — to 는 그 날 다음 날 0시
+}
+
+func parseDocFilter(q url.Values) docFilter {
+	f := docFilter{Q: filterValue(q, "dq"), By: filterValue(q, "dby"), Field: "updated"}
+	if n, err := strconv.Atoi(filterValue(q, "dtype")); err == nil && doc.TypeCode(n).Valid() {
+		f.Type = doc.TypeCode(n)
+	}
+	if filterValue(q, "dfield") == "created" {
+		f.Field = "created"
+	}
+	if t, err := time.ParseInLocation(dateLayout, filterValue(q, "dfrom"), time.Local); err == nil {
+		f.From, f.from = t.Format(dateLayout), t
+	}
+	if t, err := time.ParseInLocation(dateLayout, filterValue(q, "dto"), time.Local); err == nil {
+		f.To, f.to = t.Format(dateLayout), t.AddDate(0, 0, 1)
+	}
+	return f
+}
+
+// Active 는 검색어 밖의 조건이 하나라도 걸렸는지(화면에서 초기화 링크를 보인다).
+func (f docFilter) Active() bool {
+	return f.Q != "" || f.Type != 0 || f.By != "" || f.From != "" || f.To != ""
+}
+
+func (f docFilter) match(x doc.Info) bool {
+	if f.Q != "" && !containsFold(x.ID, f.Q) && !containsFold(x.Meta.Title, f.Q) && !containsFold(x.Creator, f.Q) {
+		return false
+	}
+	if f.Type != 0 && x.Type != f.Type {
+		return false
+	}
+	if f.By != "" && !strings.EqualFold(x.Creator, f.By) && !strings.EqualFold(x.Editor, f.By) {
+		return false
+	}
+	t := x.Updated
+	if f.Field == "created" {
+		t = x.Created
+	}
+	if !f.from.IsZero() && t.Before(f.from) {
+		return false
+	}
+	if !f.to.IsZero() && !t.Before(f.to) {
+		return false
+	}
+	return true
+}
+
+// grantFilter 는 권한 목록 필터.
+type grantFilter struct {
+	Q       string // 객체·단락·주체 부분 일치
+	Obj     string // 객체: 문서 ID(끝에 * 이면 접두어), "#단락" 을 붙이면 그 단락만
+	Who     string // 주체: user:아이디, doc:문서ID, user:/doc:(종류만), 또는 아이디
+	Scope   string // "" 전체 | "doc" 문서 전체에 건 것 | "section" 단락에 건 것
+	R, W, X bool   // 고른 비트를 모두 가진 항목만
+}
+
+func parseGrantFilter(q url.Values) grantFilter {
+	f := grantFilter{Q: filterValue(q, "gq"), Obj: filterValue(q, "gobj"), Who: filterValue(q, "gwho")}
+	switch s := filterValue(q, "gscope"); s {
+	case "doc", "section":
+		f.Scope = s
+	}
+	f.R, f.W, f.X = q.Get("gr") == "1", q.Get("gw") == "1", q.Get("gx") == "1"
+	return f
+}
+
+func (f grantFilter) Active() bool {
+	return f.Q != "" || f.Obj != "" || f.Who != "" || f.Scope != "" || f.R || f.W || f.X
+}
+
+func (f grantFilter) perm() acl.Perm {
+	var p acl.Perm
+	if f.R {
+		p |= acl.Read
+	}
+	if f.W {
+		p |= acl.Write
+	}
+	if f.X {
+		p |= acl.Ref
+	}
+	return p
+}
+
+func (f grantFilter) match(g acl.GrantEntry) bool {
+	if f.Q != "" && !containsFold(g.Obj.Doc, f.Q) && !containsFold(principalString(g.Who), f.Q) && !containsFold(g.Obj.Section, f.Q) {
+		return false
+	}
+	switch f.Scope {
+	case "doc":
+		if g.Obj.Section != "" {
+			return false
+		}
+	case "section":
+		if g.Obj.Section == "" {
+			return false
+		}
+	}
+	if !g.Perm.Has(f.perm()) {
+		return false
+	}
+	return matchObject(g.Obj, f.Obj) && matchPrincipal(g.Who, f.Who)
+}
+
+// matchObject: "문서", "접두어*", "문서#단락", "#단락"(어느 문서든 그 단락).
+func matchObject(o acl.Object, pat string) bool {
+	if pat == "" {
+		return true
+	}
+	d, sec, hasSec := strings.Cut(pat, "#")
+	if hasSec && sec != "" && !strings.EqualFold(o.Section, sec) {
+		return false
+	}
+	switch {
+	case d == "":
+		return true
+	case strings.HasSuffix(d, "*"):
+		return strings.HasPrefix(strings.ToLower(o.Doc), strings.ToLower(strings.TrimSuffix(d, "*")))
+	default:
+		return strings.EqualFold(o.Doc, d)
+	}
+}
+
+// matchPrincipal: "user:아이디", "doc:문서ID", "user:"/"doc:"(종류만), 종류 없는 "아이디".
+func matchPrincipal(p acl.Principal, pat string) bool {
+	if pat == "" {
+		return true
+	}
+	kind, id, ok := strings.Cut(pat, ":")
+	if ok {
+		switch strings.ToLower(kind) {
+		case "user":
+			if p.Kind != acl.UserPrincipal {
+				return false
+			}
+		case "doc":
+			if p.Kind != acl.DocPrincipal {
+				return false
+			}
+		default:
+			// 문서 ID 에 ':' 가 들어갈 수 있으니(system:acl 등) 종류 없는 ID 로 본다.
+			return strings.EqualFold(p.ID, pat)
+		}
+		return id == "" || strings.EqualFold(p.ID, id)
+	}
+	return strings.EqualFold(p.ID, pat)
+}

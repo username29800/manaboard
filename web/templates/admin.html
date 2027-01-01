@@ -58,24 +58,37 @@
     </tbody>
   </table>
   </div>
-  {{if .UsersMore}}<p class="mb-muted">{{.UsersMore}}명 더 있습니다. 검색어를 좁혀 주세요.</p>{{end}}
+  {{if .UsersMore}}<p class="mb-muted">{{.UsersMore}}명 더 있습니다. 조건을 좁혀 주세요.</p>{{end}}
 </section>
 {{end}}
 
 {{if .Documents.Visible}}
 <section class="mb-panel" id="h-documents" aria-labelledby="s3">
   <h2 id="s3">{{template "i" "t-reference"}}문서</h2>
-  <form method="get" action="/w/system:acl#h-documents" class="mb-row" role="search">
-    <label>문서 찾기 <input name="dq" value="{{.DocQ}}" placeholder="문서 ID, 제목, 만든 사람"></label>
-    <button type="submit">찾기</button>
+  <form method="get" action="/w/system:acl#h-documents" class="mb-row mb-filter" role="search" aria-label="{{t "admin.f.docs"}}">
+    <label>{{t "admin.f.q"}} <input name="dq" value="{{.DocF.Q}}" maxlength="256" placeholder="{{t "admin.f.dq.ph"}}"></label>
+    <label>{{t "edit.type"}} <select name="dtype">
+      <option value="">{{t "admin.f.all"}}</option>
+      {{range .DocTypes}}<option value="{{printf "%d" .}}"{{if eq . $.Admin.DocF.Type}} selected{{end}}>{{t (printf "edit.type.%d" .)}}</option>{{end}}
+    </select></label>
+    <label>{{t "admin.f.by"}} <input name="dby" value="{{.DocF.By}}" maxlength="256" placeholder="{{t "admin.f.by.ph"}}"></label>
+    <label>{{t "admin.f.field"}} <select name="dfield">
+      <option value="updated">{{t "admin.f.updated"}}</option>
+      <option value="created"{{if eq .DocF.Field "created"}} selected{{end}}>{{t "admin.f.created"}}</option>
+    </select></label>
+    <label>{{t "admin.f.from"}} <input type="date" name="dfrom" value="{{.DocF.From}}"></label>
+    <label>{{t "admin.f.to"}} <input type="date" name="dto" value="{{.DocF.To}}"></label>
+    <button type="submit">{{template "i" "search"}}{{t "admin.f.apply"}}</button>
+    {{if .DocF.Active}}<a href="/w/system:acl#h-documents">{{t "admin.f.reset"}}</a>{{end}}
   </form>
+  {{if .DocF.Active}}<p class="mb-muted">{{t "admin.f.count"}} {{len .Documents.Items}}{{if .DocsMore}}+{{.DocsMore}}{{end}}</p>{{end}}
   <div class="mb-scroll">
   <table>
-    <thead><tr><th>문서</th><th>형식</th><th>만든 사람</th><th>최근 수정</th></tr></thead>
-    <tbody>{{range .Documents.Items}}<tr><td><a href="{{dochref .ID}}">{{.ID}}</a></td><td>{{.Type.Korean}}</td><td>{{.Creator}}</td><td>{{fmtTime .Updated}}</td></tr>{{end}}</tbody>
+    <thead><tr><th>문서</th><th>형식</th><th>만든 사람</th><th>{{t "admin.f.created"}}</th><th>최근 수정</th><th>{{t "admin.f.editor"}}</th></tr></thead>
+    <tbody>{{range .Documents.Items}}<tr><td><a href="{{dochref .ID}}">{{.ID}}</a></td><td>{{t (printf "edit.type.%d" .Type)}}</td><td>{{.Creator}}</td><td>{{fmtTime .Created}}</td><td>{{fmtTime .Updated}}</td><td>{{.Editor}}</td></tr>{{else}}<tr><td colspan="6" class="mb-muted">{{t "admin.f.none"}}</td></tr>{{end}}</tbody>
   </table>
   </div>
-  {{if .DocsMore}}<p class="mb-muted">문서 {{.DocsMore}}개 더 있습니다. 검색어를 좁혀 주세요.</p>{{end}}
+  {{if .DocsMore}}<p class="mb-muted">문서 {{.DocsMore}}개 더 있습니다. 조건을 좁혀 주세요.</p>{{end}}
   <h3>휴지통</h3>
   {{if .Trash}}
   <table>
@@ -102,17 +115,31 @@
     <button type="submit">설정</button>
   </form>
   {{end}}
-  <form method="get" action="/w/system:acl#h-grants" class="mb-row" role="search">
-    <label>권한 찾기 <input name="gq" value="{{.GrantQ}}" placeholder="문서 ID, user:아이디, 단락"></label>
-    <button type="submit">찾기</button>
+  <form method="get" action="/w/system:acl#h-grants" class="mb-row mb-filter" role="search" aria-label="{{t "admin.f.grants"}}">
+    <label>{{t "admin.f.q"}} <input name="gq" value="{{.GrantF.Q}}" maxlength="256" placeholder="{{t "admin.f.gq.ph"}}"></label>
+    <label>{{t "admin.f.obj"}} <input name="gobj" value="{{.GrantF.Obj}}" maxlength="256" placeholder="{{t "admin.f.obj.ph"}}"></label>
+    <label>{{t "admin.f.who"}} <input name="gwho" value="{{.GrantF.Who}}" maxlength="256" placeholder="{{t "admin.f.who.ph"}}"></label>
+    <label>{{t "admin.f.scope"}} <select name="gscope">
+      <option value="">{{t "admin.f.all"}}</option>
+      <option value="doc"{{if eq .GrantF.Scope "doc"}} selected{{end}}>{{t "admin.f.scope.doc"}}</option>
+      <option value="section"{{if eq .GrantF.Scope "section"}} selected{{end}}>{{t "admin.f.scope.section"}}</option>
+    </select></label>
+    <fieldset class="mb-filter-bits"><legend>{{t "admin.f.perm"}}</legend>
+      <label><input type="checkbox" name="gr" value="1"{{if .GrantF.R}} checked{{end}}> r</label>
+      <label><input type="checkbox" name="gw" value="1"{{if .GrantF.W}} checked{{end}}> w</label>
+      <label><input type="checkbox" name="gx" value="1"{{if .GrantF.X}} checked{{end}}> x</label>
+    </fieldset>
+    <button type="submit">{{template "i" "search"}}{{t "admin.f.apply"}}</button>
+    {{if .GrantF.Active}}<a href="/w/system:acl#h-grants">{{t "admin.f.reset"}}</a>{{end}}
   </form>
+  {{if .GrantF.Active}}<p class="mb-muted">{{t "admin.f.count"}} {{len .Grants.Items}}{{if .GrMore}}+{{.GrMore}}{{end}}</p>{{end}}
   <div class="mb-scroll">
   <table>
     <thead><tr><th>객체</th><th>단락</th><th>주체</th><th>권한</th></tr></thead>
-    <tbody>{{range .Grants.Items}}<tr><td>{{.Obj.Doc}}</td><td>{{.Obj.Section}}</td><td>{{principal .Who}}</td><td><code>{{.Perm}}</code></td></tr>{{end}}</tbody>
+    <tbody>{{range .Grants.Items}}<tr><td>{{.Obj.Doc}}</td><td>{{.Obj.Section}}</td><td>{{principal .Who}}</td><td><code>{{.Perm}}</code></td></tr>{{else}}<tr><td colspan="4" class="mb-muted">{{t "admin.f.none"}}</td></tr>{{end}}</tbody>
   </table>
   </div>
-  {{if .GrMore}}<p class="mb-muted">권한 {{.GrMore}}개 더 있습니다. 검색어를 좁혀 주세요.</p>{{end}}
+  {{if .GrMore}}<p class="mb-muted">권한 {{.GrMore}}개 더 있습니다. 조건을 좁혀 주세요.</p>{{end}}
   <p class="mb-muted">관리자(모든 권한): {{range .Admins}}{{.}} {{end}}</p>
 </section>
 {{end}}

@@ -532,3 +532,10 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--mana); }
 .mb-dir-bar > a:first-child { display: inline-flex; align-items: center; gap: .35rem; }
 .mb-dir .mb-dir-id { font-size: .75rem; color: var(--muted); word-break: break-all; }
 .mb-form-actions { display: flex; align-items: center; gap: 1rem; }
+
+/* 관리 화면 목록 필터 */
+.mb-filter select { min-width: 7rem; }
+.mb-filter-bits { display: flex; gap: .6rem; align-items: center; margin: 0; padding: .25rem .6rem; }
+.mb-filter-bits legend { font-size: .85em; color: var(--muted); padding: 0 .2rem; }
+.mb-filter-bits label { display: flex; gap: .25rem; align-items: center; }
+.mb-filter > a { align-self: center; }
