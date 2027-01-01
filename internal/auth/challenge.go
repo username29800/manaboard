@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/binary"
+	"errors"
 	"sync"
 	"time"
 
@@ -123,4 +124,54 @@ func dummyPublicKey() *hybridsig.PublicKey {
 		dummyPub = k.Public()
 	})
 	return dummyPub
+}
+
+// ChallengeFields 는 서명할 챌린지 메시지를 풀어 본 내용. 클라이언트(manacli)가 서명 전에 서버·출처·사용자·키가
+// 자기가 의도한 것과 같은지 확인하는 데 쓴다.
+type ChallengeFields struct {
+	Server  string
+	Origin  string
+	UserID  string
+	KeyID   string
+	Expires time.Time
+}
+
+// ErrBadChallenge 는 챌린지 메시지 형식이 맞지 않을 때.
+var ErrBadChallenge = errors.New("auth: malformed challenge message")
+
+// maxChallengeMessage 는 챌린지 메시지의 최대 길이(서버가 보내는 값이지만 상한을 둔다).
+const maxChallengeMessage = 4096
+
+// ParseChallengeMessage 는 Message 가 만든 바이트열을 푼다. 형식이 다르면 ErrBadChallenge.
+func ParseChallengeMessage(b []byte) (ChallengeFields, error) {
+	var f ChallengeFields
+	if len(b) > maxChallengeMessage {
+		return f, ErrBadChallenge
+	}
+	next := func() ([]byte, bool) {
+		if len(b) < 4 {
+			return nil, false
+		}
+		n := binary.BigEndian.Uint32(b)
+		if uint64(n) > uint64(len(b)-4) {
+			return nil, false
+		}
+		v := b[4 : 4+n]
+		b = b[4+n:]
+		return v, true
+	}
+	var parts [6][]byte
+	for i := range parts {
+		v, ok := next()
+		if !ok {
+			return f, ErrBadChallenge
+		}
+		parts[i] = v
+	}
+	if string(parts[0]) != "manaboard-login-v1" || len(parts[5]) != 32 || len(b) != 8 {
+		return f, ErrBadChallenge
+	}
+	f.Server, f.Origin, f.UserID, f.KeyID = string(parts[1]), string(parts[2]), string(parts[3]), string(parts[4])
+	f.Expires = time.Unix(int64(binary.BigEndian.Uint64(b)), 0)
+	return f, nil
 }

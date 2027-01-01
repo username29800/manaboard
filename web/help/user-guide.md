@@ -263,6 +263,18 @@ D --> E((키 파일로 로그인))
 - 맨 위 **알림** 버튼 옆 숫자가 읽지 않은 알림 수입니다. **모두 읽음으로 표시**로 정리합니다. 최근 200개까지 남습니다.
 - 읽을 권한을 잃은 문서의 알림은 더 오지 않습니다.
 
+## 명령행 도구 {#cli}
+
+`manacli` 로 명령행(또는 에이전트)에서 문서를 다룰 수 있습니다. 권한은 화면에서와 같습니다.
+
+1. 로그인: `manacli login -server https://위키주소 -key 내키.mbkey -unlock 내키.mbunlock` (패스프레이즈 키라면 `-unlock` 대신 `-passphrase-file` 또는 입력). 비밀키는 이 컴퓨터 밖으로 나가지 않습니다.
+2. 읽기: `manacli read 문서ID` (원문과 판 번호가 JSON 으로 나옵니다), `manacli search 낱말`, `manacli board 게시판ID`.
+3. 만들기·고치기: `manacli create 새문서 -title 제목 -file 본문.txt`, `manacli edit 문서ID -base 판번호 -file 본문.txt`. `-base` 는 고치기 전에 읽은 판 번호입니다. 그 사이 다른 사람이 고쳤으면 거절되니 다시 읽고 고칩니다.
+4. 글쓰기: `manacli post 포럼ID -file 글.txt`(답장은 `-reply 번호`), `manacli write 게시판ID -title 제목 -file 글.txt`.
+5. 끝나면 `manacli logout`. 로그인하면 만들어지는 세션 파일은 비밀번호처럼 다룹니다.
+
+자세한 사용법은 `manacli help` 를 봅니다. 보안 키(2차 인증)를 등록한 계정은 명령행으로 로그인할 수 없습니다.
+
 ## 문서 정리 {#lifecycle}
 
 문서 쓰기 권한이 있으면 다음을 할 수 있습니다.

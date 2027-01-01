@@ -7,6 +7,7 @@ cmd/
   manaboard/   위키 서버 (HTTPS, PQ 하이브리드 TLS 전용)
   manactl/     관리 CLI: init · devcert · keygen · verify · repair · snapshot · rotate · drop-epoch · audit-prune ·
                backup · verify-backup · restore · gc-blobs · migrate
+  manacli/     문서 명령행 도구(에이전트용): login · read · list · search · boards · board · create · edit · post · write
   manakey/     브라우저용 키 모듈 (GOOS=js GOARCH=wasm): 키 생성·서명·체크포인트 검증
   devtool/     개발 작업 실행기 (scripts/dev.ps1, dev.sh 가 감싼다)
 internal/
@@ -20,6 +21,7 @@ internal/
   checkpoint        서버 서명 체크포인트 (꼬리 절단·롤백 검출, 투명성 공개)
   audit             월별 감사 로그 (가명 처리 IP)
   event             이벤트 종류, 재생, 저널(커밋·스냅샷)
+  agentcli          manacli 본체(키 파일 로그인·챌린지 확인·세션 파일·문서 JSON API 호출)
   auth              계정 · 키 파일 챌린지 · WebAuthn 자격 증명 · 세션 · 속도 제한
   webauthn          WebAuthn 등록·인증 검증 (자체 CBOR 디코더)
   acl               권한 모델 (와일드카드, 단락, 문서 주체)
@@ -190,6 +192,29 @@ Enrollment ── /me 의 "읽기 전용으로 임시 로그인"(-temp-login, �
 | `/files?d=&n=&t=` | 워크스페이스 파일(샌드박스 CSP, 안전한 이미지만 inline) |
 | `/w/system:acl` | ACL 시스템 문서(관리 화면) |
 | `/api/transparency` | 최신 서명 체크포인트 + 서버 공개키(로그인 불필요) |
+| `/api/v1/...` | 문서 JSON API(manacli·에이전트용). 아래 절 |
+
+### 문서 JSON API와 manacli
+
+에이전트가 manaboard 로 작업할 수 있게 하는 인터페이스다. MCP 는 쓰지 않고, 명령행 도구 `manacli`(`internal/agentcli`)가 이 API 를 부른다.
+
+| 경로 | 세션 | 내용 |
+|---|---|---|
+| `GET /api/v1/whoami` | 읽기 | 사용자, 읽기 전용 여부, 문서·게시판 생성 가능 여부 |
+| `GET /api/v1/docs?p=` · `GET /api/v1/search?q=&p=` | 읽기 | 최근 문서(한 쪽 50개) · 전문 검색 |
+| `GET /api/v1/boards` · `GET /api/v1/board/{게시판}?p=&n=` | 읽기 | 게시판 목록 · 글 목록(고정 글 따로) |
+| `GET /api/v1/doc/{문서}?rev=&sub=` | 읽기 | 원문(마크업). 열람자가 읽을 수 없는 단락은 뺀다(`partial`). 스레드 글·주 분류 소속 문서 포함 |
+| `GET /api/v1/doc/{문서}?full=1` | Full | 고치기용 전체 원문(W, 편집 화면과 같다) |
+| `POST /api/v1/docs` | Full | 문서 만들기(`CreateDoc`) |
+| `POST /api/v1/doc/{문서}?action=edit` | Full | 고치기(`EditDoc`). `base` 필수(낡으면 409), 주지 않은 칸은 지금 값 유지 |
+| `POST /api/v1/doc/{문서}?action=post` | Full | 포럼·워크스페이스 글쓰기(`PostArticle`: normal·reply·edit·subthread) |
+| `POST /api/v1/doc/{문서}?action=write` | Full | 게시판 새 글(`PostToBoard`) |
+
+- 원문 읽기는 `app.ReadDocText` 가 한다: 권한·휴지통·읽기 전용 규칙은 `ViewDocAs` 와 같고, 단락은 비교 화면처럼 `markup.FilterSections` 로 거른다. 열람은 `doc.read`(Detail `rev N text`·`rev N source`)로 감사 기록에 남는다. 쓰기는 화면과 같은 app 함수를 그대로 부르므로 권한·용량·감사가 같다.
+- 세션 없는 `/api/v1/` 요청은 리다이렉트하지 않고 JSON 401 을 준다. 오류는 모두 `{"error": 문구}`.
+- **로그인**은 로그인 화면과 같은 `/api/auth/challenge` → `/api/auth/verify` 다. manacli 는 키 파일을 패스프레이즈(파일·환경 변수·표준 입력) 또는 잠금 파일로 열고, 서명하기 전에 챌린지 메시지를 `auth.ParseChallengeMessage` 로 풀어 서버 ID(키 파일의 것)·출처(접속한 주소)·사용자·키 ID·만료(5분 이내)를 확인한다. 보안 키 2차 인증이 필요한 계정은 명령행으로 로그인할 수 없다(세션을 바로 끝낸다).
+- 받은 세션 토큰은 세션 파일(기본 사용자 설정 폴더의 `manaboard/cli-session.json`, 권한 0600)에 둔다. 접속은 TLS 1.3 + 양자 내성 키 교환만(서버와 같다), 리다이렉트는 따라가지 않으며, http 는 루프백 개발 서버에만 허용한다. 서버 인증서를 시스템이 모르면 `-ca` 로 CA 파일을 준다. `logout` 은 서버 세션을 끝내고 파일을 지운다.
+- User-Agent 가 `manacli/` 로 시작하므로 "내 로그인 기기"에 `manacli(명령행)` 으로 보인다.
 
 ### 화면 테마 "마나"
 

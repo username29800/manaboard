@@ -47,6 +47,8 @@ Windows에서는 `scripts/dev.ps1`, Linux와 macOS에서는 `scripts/dev.sh`를 
 
 운영 도구는 `manactl`이다: `init`, `devcert`, `keygen`, `add-account`(첫 관리자 계정), `verify`, `repair`, `snapshot`, `rotate`, `drop-epoch`, `audit-prune`, `backup`, `verify-backup`, `restore`, `gc-blobs`, `migrate`. 각 명령의 설명은 [cmd/manactl/main.go](cmd/manactl/main.go) 머리말에 있다.
 
+문서 명령행 도구는 `manacli`다(에이전트용 인터페이스): 로그인 화면과 같은 키 파일 방식으로 `login` 한 뒤 `read`·`list`·`search`·`boards`·`board`·`create`·`edit`·`post`·`write` 를 쓴다. 출력은 JSON 이다. 사용법은 `manacli help`, 구조와 보안은 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)의 "문서 JSON API와 manacli" 절을 본다.
+
 운영 배포는 [deploy/](deploy/)의 설정 예시(`manaboard.conf.example`), systemd 유닛, Windows 작업 등록 스크립트, Containerfile을 본다. 서버 플래그는 `manaboard -h`, 설정 파일은 `-config`로 준다.
 
 규모 측정: `MANABOARD_LOAD=2000 go test -run LoadProfile -v ./internal/app` (결과는 ARCHITECTURE.md).

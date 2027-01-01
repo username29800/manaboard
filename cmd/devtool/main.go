@@ -285,7 +285,7 @@ func buildFor(goos, goarch, outDir string) error {
 		return err
 	}
 	env := []string{"GOOS=" + goos, "GOARCH=" + goarch}
-	for _, c := range []string{"manaboard", "manactl"} {
+	for _, c := range []string{"manaboard", "manactl", "manacli"} {
 		if err := goCmd(env, "build", "-ldflags=-s -w -buildid=", "-o", filepath.Join(outDir, exe(c, goos)), "./cmd/"+c); err != nil {
 			return err
 		}

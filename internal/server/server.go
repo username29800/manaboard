@@ -191,6 +191,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", s.read(s.home))
 	mux.HandleFunc("GET /search", s.read(s.search))
 	mux.HandleFunc("GET /boards", s.read(s.boardsPage))
+	s.routeAPI(mux)
 	mux.HandleFunc("GET /categories", s.read(s.categoriesPage))
 	mux.HandleFunc("GET /new", s.full(s.newPage))
 	mux.HandleFunc("POST /new", s.full(s.create))
@@ -266,6 +267,10 @@ func (s *Server) scoped(write bool, h handler) http.HandlerFunc {
 		if !ok || !app.SessionMay(ss, write) {
 			if ok && ss.Scope == auth.ScopeReadOnly {
 				s.fail(w, r, app.ErrReadOnly)
+				return
+			}
+			if strings.HasPrefix(r.URL.Path, "/api/v1/") {
+				apiUnauthorized(w, r, ss.Scope, ok)
 				return
 			}
 			if ok && ss.Scope == auth.ScopePending2FA {
@@ -491,7 +496,7 @@ func (s *Server) client(r *http.Request) app.Client {
 // agentFamily 는 User-Agent 에서 브라우저·OS 계열만 뽑는다(세부 버전·기기 정보는 버린다).
 func agentFamily(ua string) string {
 	browser := "기타 브라우저"
-	for _, b := range []struct{ key, name string }{{"Edg/", "Edge"}, {"OPR/", "Opera"}, {"Firefox/", "Firefox"}, {"Chrome/", "Chrome"}, {"Safari/", "Safari"}} {
+	for _, b := range []struct{ key, name string }{{"manacli/", "manacli(명령행)"}, {"Edg/", "Edge"}, {"OPR/", "Opera"}, {"Firefox/", "Firefox"}, {"Chrome/", "Chrome"}, {"Safari/", "Safari"}} {
 		if strings.Contains(ua, b.key) {
 			browser = b.name
 			break
