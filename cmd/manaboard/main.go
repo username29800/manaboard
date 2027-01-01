@@ -113,6 +113,9 @@ func run() error {
 	if err := a.SeedHelp(web.SyntaxHelp()); err != nil {
 		return err
 	}
+	if err := a.SeedGuides(web.UserGuide(), web.AdminManual()); err != nil {
+		return err
+	}
 
 	if *devBootstrap != "" {
 		if err := bootstrap(a.Accounts, *devBootstrap); err != nil {

@@ -24,11 +24,19 @@ func Static() fs.FS { return sub("static") }
 // Templates 는 templates/ 디렉터리 내용을 반환한다.
 func Templates() fs.FS { return sub("templates") }
 
-// SyntaxHelp 는 첫 기동 때 "도움말:문법" 문서로 심는 문법 안내 원문.
-func SyntaxHelp() string {
-	b, err := files.ReadFile("help/syntax.md")
+func helpText(name string) string {
+	b, err := files.ReadFile("help/" + name)
 	if err != nil {
 		panic(err)
 	}
 	return string(b)
 }
+
+// SyntaxHelp 는 첫 기동 때 "도움말:문법" 문서로 심는 문법 안내 원문.
+func SyntaxHelp() string { return helpText("syntax.md") }
+
+// UserGuide 는 "가이드:위키 이용 가이드" 문서로 심는 원문.
+func UserGuide() string { return helpText("user-guide.md") }
+
+// AdminManual 은 "가이드:관리자 매뉴얼" 문서로 심는 원문.
+func AdminManual() string { return helpText("admin-manual.md") }

@@ -9,7 +9,7 @@ Go 표준 라이브러리만으로 만드는 보안 중심 위키·포럼·워�
 - **위키 기능**: 판 비교·되돌리기, 이름 바꾸기(넘겨주기), 휴지통, 권한을 지키는 전문 검색, 문서 주시·알림, 로그인 기기 관리, 한국어·영어 화면.
 - **운영**: 서명된 온라인 백업·복원, 두 관리자 승인 계정 복구, 초대 가입, 사용자 한도, 모니터링 수치, 설정 파일, systemd·Windows·컨테이너 배포 예시.
 
-설계는 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), 보안 모델과 한계는 [docs/SECURITY.md](docs/SECURITY.md), 문법은 [web/help/syntax.md](web/help/syntax.md)에 있다. 문법 안내는 첫 기동 때 `도움말:문법` 문서로도 만들어진다.
+설계는 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), 보안 모델과 한계는 [docs/SECURITY.md](docs/SECURITY.md), 문법은 [web/help/syntax.md](web/help/syntax.md)에 있다. 문법 안내와 두 가이드(`web/help/user-guide.md`, `web/help/admin-manual.md`)는 서버가 시작할 때 없으면 `도움말:문법`, `가이드:위키 이용 가이드`, `가이드:관리자 매뉴얼` 문서와 주 분류 `분류:가이드`로 만들어진다. 이미 있는 문서는 내용이 바뀌었어도 건드리지 않는다.
 
 ## 요구 사항
 
@@ -45,7 +45,7 @@ Windows에서는 `scripts/dev.ps1`, Linux와 macOS에서는 `scripts/dev.sh`를 
 | `wasm` / `build` / `dist` | WASM 키 모듈 / 로컬 재현 빌드 → `bin/` / 4개 대상 배포 빌드 → `dist/` + `SHA256SUMS` |
 | `setup` / `run [-http]` / `smoke` / `clean` | 개발 환경 / 서버 실행(`-http`: 루프백 http) / 실시간 확인 / 산출물 삭제 |
 
-운영 도구는 `manactl`이다: `init`, `devcert`, `keygen`, `verify`, `repair`, `snapshot`, `rotate`, `drop-epoch`, `audit-prune`, `backup`, `verify-backup`, `restore`, `gc-blobs`, `migrate`. 각 명령의 설명은 [cmd/manactl/main.go](cmd/manactl/main.go) 머리말에 있다.
+운영 도구는 `manactl`이다: `init`, `devcert`, `keygen`, `add-account`(첫 관리자 계정), `verify`, `repair`, `snapshot`, `rotate`, `drop-epoch`, `audit-prune`, `backup`, `verify-backup`, `restore`, `gc-blobs`, `migrate`. 각 명령의 설명은 [cmd/manactl/main.go](cmd/manactl/main.go) 머리말에 있다.
 
 운영 배포는 [deploy/](deploy/)의 설정 예시(`manaboard.conf.example`), systemd 유닛, Windows 작업 등록 스크립트, Containerfile을 본다. 서버 플래그는 `manaboard -h`, 설정 파일은 `-config`로 준다.
 

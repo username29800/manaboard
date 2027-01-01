@@ -37,7 +37,9 @@ web/
   templates/        서버 렌더링 화면 (icons.html: 아이콘 스프라이트·안내 상자·단계 띠 부분 템플릿)
   static/           app.css · app.js · editor.js (+ 빌드 시 wasm_exec.js, manakey.wasm)
   static/img/       마나 로고·배경·화살표·풀밭 SVG (배경 장식과 CSS mask 용)
-  help/syntax.md    첫 기동 때 "도움말:문법" 문서로 심는 문법 안내
+  help/syntax.md    기동 때 없으면 "도움말:문법" 문서로 심는 문법 안내
+  help/user-guide.md, help/admin-manual.md
+                    기동 때 없으면 "가이드:위키 이용 가이드", "가이드:관리자 매뉴얼" 로 심는 가이드(주 분류 "분류:가이드")
 deploy/             설정 예시, systemd 유닛, Windows 작업 등록 스크립트, Containerfile(scratch)
 ```
 
@@ -188,6 +190,21 @@ Enrollment ── /me 의 "읽기 전용으로 임시 로그인"(-temp-login, �
 - **형식 버전**: `FORMAT.json`. 새 형식은 거부, 옛 형식은 `manactl migrate`(알려진 변환 단계만, 먼저 백업).
 - **줄바꿈**: 브라우저는 textarea 를 CRLF 로 보낸다. 저장 전에 `markup.NormalizeNewlines`로 LF 로 바꾼다(단락 ID 부여 전에).
 - **개발용 HTTP**: `-dev -dev-http`(루프백 주소만)로 TLS 없이 띄워 자체 서명 인증서를 믿지 않는 브라우저에서 화면을 확인한다(`dev.ps1 run -http`). HSTS·upgrade-insecure-requests 를 빼고 origin 을 `http://localhost`로 쓴다.
+
+## 기본 문서 심기
+
+기동할 때 `app.SeedHelp`, `app.SeedGuides` 가 다음 문서를 **없을 때만** 만든다. 만들 때 모든 사용자(`user:*`)에게 `r|x` 를 준다.
+
+| 문서 | 형식 | 원문 |
+|---|---|---|
+| `도움말:문법` | 참고자료 | `web/help/syntax.md` |
+| `분류:가이드` | 주 분류 | `internal/app/guides.go` |
+| `가이드:위키 이용 가이드` | 참고자료, 주 분류 `분류:가이드` | `web/help/user-guide.md` |
+| `가이드:관리자 매뉴얼` | 참고자료, 주 분류 `분류:가이드` | `web/help/admin-manual.md` |
+
+- 있으면(휴지통 포함) 내용·메타데이터·권한을 건드리지 않는다. 관리자가 고친 내용과 좁힌 권한이 유지된다. 그래서 새 버전의 원문이 나와도 기존 설치에는 반영되지 않는다(반영하려면 관리자가 직접 고친다).
+- 이름을 바꿔 옛 ID 가 넘겨주기로만 남았으면 만들지 않는다. 파기되어 흔적이 없으면 다시 만든다.
+- 분류를 먼저 만들고, 가이드는 그 ID 가 주 분류 형식일 때만 소속시킨다.
 
 ## 규모 측정 (문서 2,000개, 각 약 4KB, Windows 개발 PC)
 

@@ -3,6 +3,7 @@
 //	manactl init        -data DIR                       서버 키링 생성
 //	manactl devcert     -data DIR                       개발용 localhost TLS 인증서 생성
 //	manactl keygen      -data DIR -user ID -out F       키 파일(.mbkey) + 공개키(.pub) 생성 (클라이언트 측 생성과 동일)
+//	manactl add-account -data DIR -user ID -pub F -password-file P  승인 없이 활성 계정 + 공개키 등록(첫 관리자용)
 //	manactl verify      -data DIR [-checkpoint-dir D]   체크포인트·MAC 체인·이벤트 재생·데이터 키 정합 전체 검증(읽기 전용)
 //	manactl repair      -data DIR                       끊긴 마지막 레코드의 바이트만 잘라냄(변조는 복구하지 않음)
 //	manactl snapshot    -data DIR                       상태 스냅샷 기록(기동 시간 단축)
@@ -36,6 +37,7 @@ import (
 	"manaboard/internal/auth"
 	"manaboard/internal/checkpoint"
 	"manaboard/internal/cli"
+	"manaboard/internal/crypto/hybridsig"
 	"manaboard/internal/crypto/keyfile"
 	"manaboard/internal/crypto/passhash"
 	"manaboard/internal/doc"
@@ -82,6 +84,8 @@ func main() {
 	keep := fs.Int("keep-months", 24, "감사 로그 보존 개월 수 (audit-prune)")
 	krPath = fs.String("keyring", "", "키링 파일 경로 (기본: DATA/keyring.mbk)")
 	from := fs.String("from", "", "백업 디렉터리 (verify-backup, restore)")
+	pubFile := fs.String("pub", "", "공개키 파일 (add-account, keygen 이 만든 .pub)")
+	pwFile := fs.String("password-file", "", "새 계정의 백업 비밀번호 파일 (add-account)")
 	fs.Parse(os.Args[2:])
 
 	var err error
@@ -106,6 +110,8 @@ func main() {
 		err = server.WriteDevCert(filepath.Join(*data, "dev-cert.pem"), filepath.Join(*data, "dev-key.pem"))
 	case "keygen":
 		err = cmdKeygen(*user, *out)
+	case "add-account":
+		err = cmdAddAccount(*user, *pubFile, *pwFile)
 	case "verify":
 		err = cmdVerify()
 	case "repair":
@@ -148,7 +154,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: manactl {init|devcert|keygen|verify|repair|snapshot|rotate|drop-epoch|audit-prune|backup|verify-backup|restore|gc-blobs|migrate} [flags]")
+	fmt.Fprintln(os.Stderr, "usage: manactl {init|devcert|keygen|add-account|verify|repair|snapshot|rotate|drop-epoch|audit-prune|backup|verify-backup|restore|gc-blobs|migrate} [flags]")
 	os.Exit(2)
 }
 
@@ -226,6 +232,43 @@ func cmdKeygen(user, out string) error {
 	fmt.Println("key file:", out)
 	fmt.Println("public key:", out+".pub")
 	fmt.Println("key id:", keyfile.KeyID(pub))
+	return nil
+}
+
+// cmdAddAccount 는 승인해 줄 관리자가 아직 없는 첫 설치에서 활성 계정을 만든다.
+func cmdAddAccount(user, pubPath, pwPath string) error {
+	if user == "" || pubPath == "" || pwPath == "" {
+		return errors.New("-user, -pub and -password-file are required")
+	}
+	b, err := os.ReadFile(pubPath)
+	if err != nil {
+		return err
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(b)))
+	if err != nil {
+		return fmt.Errorf("public key file: %w", err)
+	}
+	pub, err := hybridsig.ParsePublicKey(raw)
+	if err != nil {
+		return err
+	}
+	pw, err := os.ReadFile(pwPath)
+	if err != nil {
+		return err
+	}
+	defer clear(pw)
+	a, err := openApp()
+	if err != nil {
+		return err
+	}
+	defer a.Close()
+	kid, err := a.AddAccountOffline(user, strings.TrimRight(string(pw), "\r\n"), pub, "manactl")
+	if err != nil {
+		return err
+	}
+	fmt.Println("active account:", user)
+	fmt.Println("key id:", kid)
+	fmt.Println("grant admin rights by starting the server with -admin", user)
 	return nil
 }
 

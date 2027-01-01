@@ -563,3 +563,18 @@ func (a *App) IssueInvite(c Client, actor string) (string, error) {
 	a.audit(audit.Entry{Actor: actor, Action: "account.invite", Result: result(err), Net: c.net()})
 	return code, err
 }
+
+// AddAccountOffline 은 운영자가 서버를 멈춘 상태에서(manactl add-account) 활성 계정을 바로 만든다.
+// 첫 관리자처럼 승인해 줄 사람이 아직 없을 때 쓴다. 공개키는 운영자가 manactl keygen 으로 만든 것이다.
+// 권한은 주지 않는다 — 관리자로 쓰려면 서버를 -admin 아이디 로 띄운다.
+func (a *App) AddAccountOffline(id, backupPassword string, pub *hybridsig.PublicKey, label string) (string, error) {
+	if err := a.Accounts.RegisterTrusted(id, backupPassword); err != nil {
+		return "", err
+	}
+	if err := a.Accounts.Approve(id, "system:manactl"); err != nil {
+		return "", err
+	}
+	kid, err := a.Accounts.AddKey(id, pub, label)
+	a.audit(audit.Entry{Actor: "system:manactl", Action: "account.offline-add", Target: id, Result: result(err)})
+	return kid, err
+}

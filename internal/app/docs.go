@@ -629,20 +629,6 @@ func (a *App) trashedFor(viewer, id string) bool {
 // CanSee 는 객체 권한 조회(템플릿용).
 func (a *App) CanSee(viewer string, obj acl.Object, p acl.Perm) bool { return a.can(viewer, obj, p) }
 
-// HelpDoc 은 문법 도움말 문서 ID.
-const HelpDoc = "도움말:문법"
-
-// SeedHelp 는 도움말 문서가 없으면 만들고 모든 사용자에게 읽기·참조를 준다(첫 기동).
-func (a *App) SeedHelp(content string) error {
-	if a.Docs.Exists(HelpDoc) {
-		return nil
-	}
-	if err := a.Docs.Create(HelpDoc, doc.TypeReference, "system", content, doc.Meta{Title: "문법 도움말", Tags: []string{"도움말"}}); err != nil {
-		return err
-	}
-	return a.Policy.SystemSet("system:init", acl.User(acl.Wildcard), acl.Object{Doc: HelpDoc}, acl.Read|acl.Ref)
-}
-
 // notifyWatchers 는 문서를 주시하는 사용자에게 알린다. 지금 읽을 권한이 없는 사람과 작성자 자신은 뺀다
 // (권한이 회수된 뒤에도 알림으로 변경 사실이 새지 않도록).
 func (a *App) notifyWatchers(actor, id, kind, text string, skip map[string]bool) {
