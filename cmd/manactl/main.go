@@ -4,7 +4,7 @@
 //	manactl devcert     -data DIR                       개발용 localhost TLS 인증서 생성
 //	manactl keygen      -data DIR -user ID -out F [-pair]  키 파일(.mbkey) + 공개키(.pub) 생성 (클라이언트 측 생성과 동일)
 //	                                                    -pair: 패스프레이즈 대신 잠금 파일(F 의 .mbunlock)로 여는 키
-//	manactl add-account -data DIR -user ID -pub F -password-file P  승인 없이 활성 계정 + 공개키 등록(첫 관리자용)
+//	manactl add-account -data DIR -user ID [-pub F] [-password-file P]  승인 없이 활성 계정 + 공개키 등록(첫 관리자용)
 //	manactl verify      -data DIR [-checkpoint-dir D]   체크포인트·MAC 체인·이벤트 재생·데이터 키 정합 전체 검증(읽기 전용)
 //	manactl repair      -data DIR                       끊긴 마지막 레코드의 바이트만 잘라냄(변조는 복구하지 않음)
 //	manactl snapshot    -data DIR                       상태 스냅샷 기록(기동 시간 단축)
@@ -17,7 +17,9 @@
 //	manactl gc-blobs    -data DIR                       전체 검증 후 어떤 문서도 가리키지 않는 첨부 파일 삭제
 //	manactl migrate     -data DIR                       데이터 형식 버전 확인·올리기(필요하면 먼저 백업할 것)
 //
-// 패스프레이즈는 -passphrase-file 또는 표준 입력으로 받는다.
+// 파일로 받는 값(-passphrase-file, -pub, -password-file)은 파일을 주지 않으면 표준 입력에서 한 줄씩 읽는다.
+// 여러 값을 파이프로 넣을 때는 명령이 묻는 순서대로 줄마다 하나씩 준다(add-account: 공개키, 백업 비밀번호,
+// 키링 패스프레이즈). 표준 입력으로 준 값은 화면에 보이므로 비밀 값은 운영에서 권한 0600 파일로 준다.
 package main
 
 import (
@@ -85,8 +87,8 @@ func main() {
 	keep := fs.Int("keep-months", 24, "감사 로그 보존 개월 수 (audit-prune)")
 	krPath = fs.String("keyring", "", "키링 파일 경로 (기본: DATA/keyring.mbk)")
 	from := fs.String("from", "", "백업 디렉터리 (verify-backup, restore)")
-	pubFile := fs.String("pub", "", "공개키 파일 (add-account, keygen 이 만든 .pub)")
-	pwFile := fs.String("password-file", "", "새 계정의 백업 비밀번호 파일 (add-account)")
+	pubFile := fs.String("pub", "", "공개키 파일 (add-account, keygen 이 만든 .pub; 없으면 표준 입력)")
+	pwFile := fs.String("password-file", "", "새 계정의 백업 비밀번호 파일 (add-account; 없으면 표준 입력)")
 	pair := fs.Bool("pair", false, "패스프레이즈 대신 잠금 파일(.mbunlock)로 여는 키 파일을 만든다 (keygen)")
 	fs.Parse(os.Args[2:])
 
@@ -260,10 +262,11 @@ func cmdKeygen(user, out string, pair bool) error {
 
 // cmdAddAccount 는 승인해 줄 관리자가 아직 없는 첫 설치에서 활성 계정을 만든다.
 func cmdAddAccount(user, pubPath, pwPath string) error {
-	if user == "" || pubPath == "" || pwPath == "" {
-		return errors.New("-user, -pub and -password-file are required")
+	if user == "" {
+		return errors.New("-user is required")
 	}
-	b, err := os.ReadFile(pubPath)
+	// 파일을 주지 않은 값은 표준 입력에서 차례로 한 줄씩 읽는다: 공개키, 백업 비밀번호, (openApp 의) 키링 패스프레이즈.
+	b, err := cli.ReadValue(pubPath, "공개키(keygen 이 만든 .pub 파일의 내용, base64 한 줄)", false)
 	if err != nil {
 		return err
 	}
@@ -275,7 +278,7 @@ func cmdAddAccount(user, pubPath, pwPath string) error {
 	if err != nil {
 		return err
 	}
-	pw, err := os.ReadFile(pwPath)
+	pw, err := cli.ReadValue(pwPath, "새 계정의 백업 비밀번호(15자 이상)", true)
 	if err != nil {
 		return err
 	}
@@ -285,7 +288,7 @@ func cmdAddAccount(user, pubPath, pwPath string) error {
 		return err
 	}
 	defer a.Close()
-	kid, err := a.AddAccountOffline(user, strings.TrimRight(string(pw), "\r\n"), pub, "manactl")
+	kid, err := a.AddAccountOffline(user, string(pw), pub, "manactl")
 	if err != nil {
 		return err
 	}

@@ -92,6 +92,7 @@ manaboard -data /srv/manaboard -passphrase-file /run/creds/mb.pass \
   -admin alice -admin bob -backup-dir /mnt/backup/manaboard
 ```
 
+- `-passphrase-file`, `-pub`, `-password-file` 처럼 파일로 받는 값은 파일을 주지 않으면 표준 입력에서 한 줄씩 묻습니다. `add-account` 는 공개키(`.pub` 파일 내용), 백업 비밀번호, 키링 패스프레이즈 순서로 묻고, 파이프로 줄 때도 이 순서로 한 줄에 하나씩 넣습니다. 입력한 값은 화면에 보이므로 비밀 값은 운영에서 권한 0600 파일로 주는 편이 안전합니다.
 - `-origin` 은 사용자가 브라우저 주소창에 치는 주소와 정확히 같아야 합니다. 키 파일 서명과 보안 키 인증이 이 주소에 묶입니다.
 - `add-account` 는 계정만 만들고 권한은 주지 않습니다. 관리 권한은 서버를 `-admin alice` 로 띄워야 생깁니다.
 - `alice.mbkey` 는 alice 에게 안전하게 건네고, 사용한 비밀번호 파일들은 지우세요. 두 번째 관리자부터는 보통의 가입 신청 → 승인으로 만들면 됩니다.

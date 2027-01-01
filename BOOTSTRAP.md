@@ -45,6 +45,7 @@ manactl add-account -data /var/lib/manaboard -passphrase-file <키링 패스프�
   -user alice -pub alice.mbkey.pub -password-file alice-backup.pass
 ```
 
+- **표준 입력:** `-pub`, `-password-file`, `-passphrase-file` 을 빼면 그 값을 표준 입력에서 한 줄씩 묻는다. `add-account` 의 순서는 공개키(`.pub` 파일 내용) → 백업 비밀번호 → 키링 패스프레이즈다. 입력이 화면에 보이고 셸 기록에 남을 수 있으므로 비밀 값은 파일(권한 0600, 쓴 뒤 삭제)로 주는 편이 안전하다.
 - **키 파일 방식:** `-pair` 를 쓰면 `alice.mbkey` 와 `alice.mbunlock` 두 파일로 연다. 패스프레이즈 방식을 원하면 `-pair` 대신 `-passphrase-file` 을 쓰고, 키링과 다른 값을 쓴다.
 - **백업 비밀번호:** 15자 이상.
 - **파일 전달:** 키 파일은 본인에게 안전한 경로로 건넨다. 그 뒤 서버에 남은 키 파일과 비밀번호 파일은 지운다.
