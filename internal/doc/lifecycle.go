@@ -10,7 +10,7 @@ import (
 // 이름 바꾸기, 휴지통, 되살리기.
 //
 //   - 이름 바꾸기: 봉인 AAD 는 처음 ID(SealID)를 계속 쓰므로 다시 암호화하지 않는다. 옛 이름은 새 이름으로
-//     넘겨준다(redirect). 옛 이름으로 새 문서를 만들면 넘겨주기는 사라진다. 주 분류(type 4) 문서와
+//     넘겨준다(redirect). 옛 이름으로 새 문서를 만들면 넘겨주기는 사라진다. 주 분류(type 4)·게시판(type 6) 문서와
 //     시스템 문서는 바꿀 수 없다(소속 문서들의 메타데이터가 옛 이름을 가리키게 되므로).
 //   - 휴지통: 목록·검색·분류 소속에서 빠지고 수정·게시·올리기가 막힌다. 내용은 그대로 남으며 되살릴 수 있다.
 //     영구 삭제는 Purge(데이터 키 파기)로만 한다.
@@ -39,7 +39,7 @@ func (s *Store) Rename(from, to, by string) error {
 	if !ok {
 		return ErrNotFound
 	}
-	if d.Type == TypeACL || d.Type == TypeCategory {
+	if d.Type == TypeACL || d.Type.Groups() {
 		return ErrWrongType
 	}
 	if d.Trashed != nil {

@@ -72,12 +72,14 @@ type searchView struct {
 }
 
 type editView struct {
-	New     bool
-	ID      string
-	BaseRev int
-	Meta    doc.Meta
-	ShowTOC bool
-	Content string
+	New      bool
+	Type     int  // 새 문서 화면에서 미리 고른 형식
+	CanBoard bool // 게시판을 만들 수 있는지(형식 카드 표시)
+	ID       string
+	BaseRev  int
+	Meta     doc.Meta
+	ShowTOC  bool
+	Content  string
 }
 
 func (s *Server) newPage(w http.ResponseWriter, r *http.Request, rc reqCtx) {
@@ -85,8 +87,9 @@ func (s *Server) newPage(w http.ResponseWriter, r *http.Request, rc reqCtx) {
 		s.fail(w, r, app.ErrDenied)
 		return
 	}
+	canBoard := s.a.CanCreateBoardAs(app.WhoOf(rc.sess))
 	s.render(w, r, 200, "edit", view{Title: tr(r, "nav.new"), Scripts: []string{"editor.js"},
-		Data: editView{New: true, ID: r.URL.Query().Get("id"), ShowTOC: true}})
+		Data: editView{New: true, Type: newTypePrefill(r, canBoard), CanBoard: canBoard, ID: r.URL.Query().Get("id"), ShowTOC: true}})
 }
 
 func splitList(s string) []string {
@@ -159,6 +162,13 @@ func (s *Server) docGet(w http.ResponseWriter, r *http.Request, rc reqCtx) {
 		s.render(w, r, 200, "history", view{Title: "역사: " + id, Data: historyView{ID: id, Revs: revs,
 			CanRevert: s.a.Permits(who, acl.Object{Doc: id}, acl.Write)}})
 		return
+	case "write":
+		if !app.SessionMay(rc.sess, true) {
+			s.fail(w, r, app.ErrReadOnly)
+			return
+		}
+		s.boardWriteForm(w, r, rc, id)
+		return
 	case "diff":
 		from, _ := strconv.Atoi(q.Get("from"))
 		to, _ := strconv.Atoi(q.Get("to"))
@@ -188,6 +198,12 @@ func (s *Server) docGet(w http.ResponseWriter, r *http.Request, rc reqCtx) {
 		s.fail(w, r, err)
 		return
 	}
+	if p.Info.Type == doc.TypeBoard {
+		if err := s.boardPage(w, r, rc, p); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
 	p.Watching = s.a.Notify.Watching(user, id)
 	if f := q.Get("from"); f != "" && doc.ValidDocID(f) == nil {
 		p.RedirectedFrom = f
@@ -211,6 +227,8 @@ func (s *Server) docPost(w http.ResponseWriter, r *http.Request, rc reqCtx) {
 			return
 		}
 		redirect(w, r, back, "saved")
+	case "write":
+		s.boardWrite(w, r, rc, id)
 	case "post":
 		req := doc.PostRequest{Content: r.FormValue("content"), Subthread: r.FormValue("sub")}
 		target, _ := strconv.ParseUint(r.FormValue("target"), 10, 64)

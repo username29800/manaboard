@@ -1,0 +1,74 @@
+{{/* 게시판(type 6): 게시판 화면의 글 목록, 글쓰기 화면, 게시판·주 분류 모아보기 */}}
+
+{{define "board"}}
+{{if .BodyHTML}}<article class="mb-body mb-doc mb-board-head">{{safe .BodyHTML}}</article>{{end}}
+<section class="mb-board" aria-labelledby="board-posts">
+  <div class="mb-board-bar">
+    <h2 id="board-posts" class="mb-section-title">{{template "i" "files"}}{{t "board.posts" .Board.Total}}</h2>
+    <form method="get" action="{{dochref .Info.ID}}" class="mb-board-size">
+      <label for="board-n">{{t "board.size"}}</label>
+      <select id="board-n" name="n" data-autosubmit>{{range .Board.Sizes}}<option value="{{.}}"{{if eq . $.Board.Size}} selected{{end}}>{{t "board.size.n" .}}</option>{{end}}</select>
+      <button type="submit" class="mb-ghost mb-autosubmit-go">{{t "board.size.go"}}</button>
+    </form>
+  </div>
+  {{if .Board.Items}}
+  <div class="mb-scroll">
+  <table class="mb-doclist mb-boardlist">
+    <thead><tr><th scope="col">{{t "board.col.title"}}</th><th scope="col">{{t "list.type"}}</th><th scope="col">{{t "board.col.author"}}</th><th scope="col">{{t "board.col.created"}}</th></tr></thead>
+    <tbody>{{range .Board.Items}}<tr>
+      <td><a href="{{dochref .ID}}">{{.Title}}</a>{{if .Posts}} <span class="mb-count" title="{{t "board.replies" .Posts}}">{{.Posts}}</span>{{end}}{{if gt .Rev 1}} <small class="mb-muted">{{t "board.edited"}}</small>{{end}}</td>
+      <td><span class="mb-type">{{template "i" (printf "t-%s" .Type)}}{{t (printf "edit.type.%d" .Type)}}</span></td>
+      <td>{{template "link" .Author}}</td>
+      <td>{{fmtTime .Created}}</td>
+    </tr>{{end}}</tbody>
+  </table>
+  </div>
+  {{else}}
+  <div class="mb-empty"><img src="/static/img/mana.svg" alt=""><p>{{t "board.empty"}}</p>{{if .CanPost}}<a class="mb-btn" href="{{dochref .Info.ID}}?action=write">{{template "i" "plus"}}{{t "board.write.first"}}</a>{{end}}</div>
+  {{end}}
+  {{template "pager" .Board}}
+</section>
+{{end}}
+
+{{define "boardwrite"}}
+{{with .Data}}
+<h1 class="mb-section-title">{{template "i" "plus"}}{{t "board.write.title" .Title}}</h1>
+{{template "guide" "board.write.guide"}}
+<form method="post" action="{{dochref .Board}}?action=write" class="mb-form mb-editor-form">
+  <fieldset class="mb-choices"><legend>{{t "edit.type"}}</legend>
+    <label class="mb-choice"><input type="radio" name="type" value="1" checked><span class="mb-tile-icon">{{template "i" "t-reference"}}</span><strong>{{t "edit.type.1"}}</strong><span>{{t "board.type.1.d"}}</span></label>
+    <label class="mb-choice"><input type="radio" name="type" value="2"><span class="mb-tile-icon">{{template "i" "t-forum"}}</span><strong>{{t "edit.type.2"}}</strong><span>{{t "board.type.2.d"}}</span></label>
+    <label class="mb-choice"><input type="radio" name="type" value="3"><span class="mb-tile-icon">{{template "i" "t-workspace"}}</span><strong>{{t "edit.type.3"}}</strong><span>{{t "board.type.3.d"}}</span></label>
+  </fieldset>
+  <label>{{t "board.field.title"}} <input name="title" required maxlength="200"></label>
+  <label>{{t "board.field.tags"}} <small>{{t "board.field.tags.hint"}}</small> <input name="tags"></label>
+  <div class="mb-editor" data-preview="/api/preview?doc={{.Board}}">
+    <label>{{t "board.field.body"}} <small>(<a href="/w/도움말:문법">{{t "home.tile.help"}}</a>)</small>
+      <textarea name="content" rows="20" data-editor="doc" spellcheck="false"></textarea></label>
+  </div>
+  <p class="mb-form-actions"><button type="submit" class="mb-btn-lg">{{template "i" "send"}}{{t "board.submit"}}</button> <a href="{{dochref .Board}}">{{t "board.cancel"}}</a></p>
+</form>
+{{end}}
+{{end}}
+
+{{define "directory"}}
+{{with .Data}}
+<h1 class="mb-section-title">{{if .Boards}}{{template "i" "t-board"}}{{else}}{{template "i" "t-category"}}{{end}}{{.Heading}}</h1>
+{{if .Boards}}{{template "guide" "dir.boards.guide"}}{{else}}{{template "guide" "dir.categories.guide"}}{{end}}
+<p class="mb-dir-bar">
+  <a href="{{if .Boards}}/categories{{else}}/boards{{end}}">{{if .Boards}}{{template "i" "t-category"}}{{t "dir.categories"}}{{else}}{{template "i" "t-board"}}{{t "dir.boards"}}{{end}}</a>
+  {{if .CanNew}}<a class="mb-btn" href="/new?type={{if .Boards}}6{{else}}4{{end}}">{{template "i" "plus"}}{{if .Boards}}{{t "dir.new.board"}}{{else}}{{t "dir.new.category"}}{{end}}</a>{{end}}
+</p>
+{{if .Items}}
+<ul class="mb-tiles mb-dir" aria-label="{{.Heading}}">
+  {{range .Items}}<li><a class="mb-tile{{if not $.Data.Boards}} mb-tile-alt{{end}}" href="{{dochref .Info.ID}}">
+    <span class="mb-tile-icon">{{if $.Data.Boards}}{{template "i" "t-board"}}{{else}}{{template "i" "t-category"}}{{end}}</span>
+    <strong>{{.Info.Meta.Title}}</strong>
+    <span>{{if $.Data.Boards}}{{t "dir.posts" .Count}}{{if not .Latest.IsZero}} · {{t "dir.latest" (fmtTime .Latest)}}{{end}}{{if .CanPost}} · {{t "dir.canpost"}}{{end}}{{else}}{{t "dir.members" .Count}}{{end}}</span>
+    {{if ne .Info.Meta.Title .Info.ID}}<small class="mb-dir-id">{{.Info.ID}}</small>{{end}}
+  </a></li>{{end}}
+</ul>
+{{else}}<div class="mb-empty"><img src="/static/img/mana.svg" alt=""><p>{{if .Boards}}{{t "dir.boards.empty"}}{{else}}{{t "dir.categories.empty"}}{{end}}</p></div>{{end}}
+{{template "pager" .}}
+{{end}}
+{{end}}

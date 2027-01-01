@@ -190,6 +190,8 @@ func (s *Server) Handler() http.Handler {
 	// 서비스 (키 파일 세션만)
 	mux.HandleFunc("GET /{$}", s.read(s.home))
 	mux.HandleFunc("GET /search", s.read(s.search))
+	mux.HandleFunc("GET /boards", s.read(s.boardsPage))
+	mux.HandleFunc("GET /categories", s.read(s.categoriesPage))
 	mux.HandleFunc("GET /new", s.full(s.newPage))
 	mux.HandleFunc("POST /new", s.full(s.create))
 	mux.HandleFunc("GET /w/{id...}", s.read(s.docGet))
@@ -446,6 +448,8 @@ func friendly(lang string, err error) string {
 		key = "err.norequest"
 	case errors.Is(err, auth.ErrBadState):
 		key = "err.badstate"
+	case errors.Is(err, app.ErrBoardGrant):
+		key = "err.boardgrant"
 	case strings.HasPrefix(err.Error(), "passhash: "):
 		key = "err.policy"
 	}

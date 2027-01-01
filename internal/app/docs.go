@@ -192,6 +192,7 @@ type HeaderView struct {
 	Title        string
 	TypeName     string
 	MainCategory LinkView
+	MainIsBoard  bool // 주 분류 자리의 문서가 게시판이면(이 문서는 게시판의 글)
 	Categories   []LinkView
 	Tags         []string
 	TOC          string // HTML
@@ -246,6 +247,8 @@ type Page struct {
 	CanManage bool
 	// RedirectedFrom 은 옛 이름으로 들어와 넘겨받았을 때 그 이름(화면 계층이 채운다).
 	RedirectedFrom string
+	// Board 는 게시판 문서의 글 목록 한 쪽(화면 계층이 BoardAs 로 채운다).
+	Board *BoardView
 }
 
 // CatLogView 는 주 분류 로그 항목.
@@ -297,7 +300,7 @@ func (a *App) ViewDoc(c Client, viewer, id string, rev int, sub string) (*Page, 
 	if info.Trashed != nil {
 		p.CanEdit = false
 	}
-	p.CanPost = p.CanEdit && (info.Type == doc.TypeForum || info.Type == doc.TypeWorkspace)
+	p.CanPost = p.CanEdit && (info.Type == doc.TypeForum || info.Type == doc.TypeWorkspace || info.Type == doc.TypeBoard)
 	p.ShowTOC = info.Type.ShowTOCByDefault()
 	if r.Meta.ShowTOC != nil {
 		p.ShowTOC = *r.Meta.ShowTOC
@@ -331,6 +334,7 @@ func (a *App) header(viewer string, info doc.Info, r doc.Revision, hs []markup.H
 	h := HeaderView{Title: r.Meta.Title, TypeName: info.Type.Korean(), Tags: r.Meta.Tags}
 	if r.Meta.MainCategory != "" {
 		h.MainCategory = a.docRef(viewer, r.Meta.MainCategory)
+		h.MainIsBoard = a.isBoard(r.Meta.MainCategory)
 	}
 	for _, c := range r.Meta.Categories {
 		h.Categories = append(h.Categories, a.docRef(viewer, c))
@@ -417,11 +421,17 @@ func (a *App) History(viewer, id string) ([]doc.Revision, error) {
 	return a.Docs.History(id)
 }
 
-func (a *App) checkCategories(viewer string, m doc.Meta) error {
+// checkCategories 는 분류를 붙일 권한을 검사한다: 분류에는 참조(X)가 필요하다. 주 분류 자리에 게시판을 새로
+// 적으면(prevMain 과 다르면) 게시판 W 도 필요하다 — 게시판에 글을 올리는 것이기 때문이다.
+func (a *App) checkCategories(viewer string, m doc.Meta, prevMain string) error {
 	for _, c := range append([]string{m.MainCategory}, m.Categories...) {
 		if c != "" && !a.can(viewer, acl.Object{Doc: c}, acl.Ref) {
 			return errors.New("app: no reference permission for category " + c)
 		}
+	}
+	if main := strings.TrimSpace(m.MainCategory); main != "" && main != prevMain && a.isBoard(main) &&
+		!a.can(viewer, acl.Object{Doc: main}, acl.Write) {
+		return ErrDenied
 	}
 	return nil
 }
@@ -431,7 +441,11 @@ func (a *App) CreateDoc(c Client, actor, id string, typ doc.TypeCode, content st
 	if !a.can(actor, CreateObject, acl.Write) {
 		return ErrDenied
 	}
-	if err := a.checkCategories(actor, meta); err != nil {
+	if typ == doc.TypeBoard && !a.CanCreateBoard(actor) {
+		a.audit(audit.Entry{Actor: actor, Action: "doc.create", Target: id, Detail: typ.String(), Result: "denied", Net: c.net()})
+		return ErrDenied
+	}
+	if err := a.checkCategories(actor, meta, ""); err != nil {
 		return err
 	}
 	if err := a.checkQuota(actor, 0); err != nil {
@@ -452,11 +466,11 @@ func (a *App) EditDoc(c Client, actor, id string, baseRev int, content string, m
 	if !a.can(actor, acl.Object{Doc: id}, acl.Write) {
 		return 0, ErrDenied
 	}
-	if err := a.checkCategories(actor, meta); err != nil {
+	old, cur, err := a.Docs.Content(id, 0)
+	if err != nil {
 		return 0, err
 	}
-	old, _, err := a.Docs.Content(id, 0)
-	if err != nil {
+	if err := a.checkCategories(actor, meta, cur.Meta.MainCategory); err != nil {
 		return 0, err
 	}
 	if err := a.checkSectionWrites(actor, id, old, content); err != nil {

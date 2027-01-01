@@ -109,6 +109,7 @@
 - **백업**: `-backup-dir` 를 데이터와 다른 매체에 둔다. 백업에는 키링이 없다 — 키링은 또 다른 매체(오프라인 보관)에 따로 둔다. 정기적으로 `manactl verify-backup` 으로 복원 가능 여부를 확인한다.
 - **복원**: 서버 중지 → 빈 디렉터리에 `manactl restore -from B -data DIR -checkpoint-dir …` → 키링 복사 → `manactl verify` → 기동. 복원은 rebase 체크포인트로 기록되고, 이전에 접속한 브라우저는 "되돌려졌다"는 알림을 본다. 숨길 수 없도록 설계되었다.
 - **임시 로그인**: 기본으로 켜져 있다. 키 파일 없이 읽을 수 있게 되므로 명세의 "모든 서비스는 키 파일 로그인" 보다 느슨하다. 기밀 문서를 다루는 설치에서는 `-temp-login=false` 로 끄거나, 사용자에게 보안 키(WebAuthn) 등록을 요구해 백업 비밀번호만으로는 들어올 수 없게 한다. 감사 기록의 `login.temp` 에 경보를 건다.
+- **게시판**: 게시판 생성은 관리자와 `system:create-board` W 를 직접 받은 사용자만 한다(와일드카드·문서 주체에게는 줄 수 없다). 게시판은 누가 글을 쓸 수 있는지 정하는 관리 지점이므로, 문서 생성 권한을 모두에게 준 설치에서도 게시판이 마구 생기지 않게 한다. 글쓰기 자격은 게시판 W 다(문서 생성 권한과 따로 관리된다). 글은 보통 문서라서 **게시판의 권한을 물려받지 않는다**: 게시판을 읽을 수 있어도 글마다 R 이 있어야 목록에 나오고 열린다. 기밀 게시판은 글쓴이 외의 독자에게 글마다(또는 와일드카드로) R 을 준다. 글 ID 는 `<게시판>/<번호>` 순번이라 글 하나의 ID 를 본 사람은 **그 게시판에 대략 몇 개의 글이 올라왔는지** 알 수 있다(제목·내용은 알 수 없다). 글 수 자체가 민감한 게시판이라면 게시판을 쓰지 말고 주 분류와 직접 정한 문서 ID 를 쓴다. 새 글 알림은 게시판과 그 글을 모두 읽을 수 있는 주시자에게만 가며 제목을 넣지 않는다.
 - **계정 복구**: 관리자를 두 명 이상 둔다(한 명뿐이면 `-single-admin-recovery` 가 필요하지만 두 사람 규칙이 사라진다). 코드는 본인 확인 뒤 대면 등 안전한 경로로 전달한다.
 - **모니터링**: `-metrics-addr` 는 루프백만 허용한다. 원격 수집이 필요하면 인증이 있는 프록시를 앞에 둔다. `manaboard_checkpoint_age_seconds`, `manaboard_backup_age_seconds`, `manaboard_audit_write_failures_total`, `manaboard_login_failures_total` 에 경보를 건다.
 - **패스프레이즈 공급**: systemd 에서는 `systemd-creds encrypt` + `LoadCredentialEncrypted`(`deploy/systemd/manaboard.service`), Windows 에서는 전용 계정만 읽을 수 있게 ACL 을 건 파일.

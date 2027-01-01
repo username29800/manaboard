@@ -1,4 +1,4 @@
-// Package doc 은 위키 문서 모델(type code 1~5)과 문서 저장소를 구현한다.
+// Package doc 은 위키 문서 모델(type code 1~6)과 문서 저장소를 구현한다.
 package doc
 
 import (
@@ -18,6 +18,7 @@ const (
 	TypeWorkspace TypeCode = 3 // 워크스페이스: 역방향 스택 포럼 + 태그 기반 파일 저장소
 	TypeCategory  TypeCode = 4 // 주 분류: 분류 소속 변경 로그 스레드 + 자동 헤드
 	TypeACL       TypeCode = 5 // ACL 시스템 데이터: 권한·문서·사용자 관리 UI 겸 데이터
+	TypeBoard     TypeCode = 6 // 게시판: 게시판형 분류 문서. 소속 문서(type 1~3)가 게시판의 글이 된다
 )
 
 func (t TypeCode) String() string {
@@ -32,6 +33,8 @@ func (t TypeCode) String() string {
 		return "category"
 	case TypeACL:
 		return "acl"
+	case TypeBoard:
+		return "board"
 	}
 	return "unknown"
 }
@@ -49,17 +52,28 @@ func (t TypeCode) Korean() string {
 		return "주 분류"
 	case TypeACL:
 		return "ACL 시스템 데이터"
+	case TypeBoard:
+		return "게시판"
 	}
 	return "알 수 없음"
 }
 
 // Valid 는 정의된 코드인지 검사한다.
-func (t TypeCode) Valid() bool { return t >= TypeReference && t <= TypeACL }
+func (t TypeCode) Valid() bool { return t >= TypeReference && t <= TypeBoard }
 
-// IsACL, IsCategory, IsWorkspace 는 템플릿용 형식 판별.
+// IsACL, IsCategory, IsWorkspace, IsBoard 는 템플릿용 형식 판별.
 func (t TypeCode) IsACL() bool       { return t == TypeACL }
 func (t TypeCode) IsCategory() bool  { return t == TypeCategory }
 func (t TypeCode) IsWorkspace() bool { return t == TypeWorkspace }
+func (t TypeCode) IsBoard() bool     { return t == TypeBoard }
+
+// Groups 는 다른 문서를 소속으로 모으는(주 분류 자리에 올 수 있는) 형식인지.
+func (t TypeCode) Groups() bool { return t == TypeCategory || t == TypeBoard }
+
+// BoardPostable 은 게시판의 글이 될 수 있는 형식인지(참고자료·포럼·워크스페이스).
+func (t TypeCode) BoardPostable() bool {
+	return t == TypeReference || t == TypeForum || t == TypeWorkspace
+}
 
 // IsThread 는 포럼 계열(글 목록을 가지는) 형식인지.
 func (t TypeCode) IsThread() bool { return t == TypeForum || t == TypeWorkspace || t == TypeCategory }
@@ -68,13 +82,13 @@ func (t TypeCode) IsThread() bool { return t == TypeForum || t == TypeWorkspace 
 func (t TypeCode) Reversed() bool { return t == TypeWorkspace || t == TypeCategory }
 
 // ShowTOCByDefault 는 TOC 기본 표시 여부 (포럼 계열은 숨김).
-func (t TypeCode) ShowTOCByDefault() bool { return !t.IsThread() }
+func (t TypeCode) ShowTOCByDefault() bool { return !t.IsThread() && t != TypeBoard }
 
 // Meta 는 리비전의 메타데이터(페이지 헤더의 원천).
 type Meta struct {
 	Title        string   `json:"title"`
 	Tags         []string `json:"tags,omitempty"`
-	MainCategory string   `json:"main,omitempty"` // 주 분류(type 4 문서 ID)
+	MainCategory string   `json:"main,omitempty"` // 주 분류(type 4) 또는 게시판(type 6) 문서 ID
 	Categories   []string `json:"cats,omitempty"` // 일반 분류 문서들(헤더에 역링크로 표시)
 	ShowTOC      *bool    `json:"toc,omitempty"`  // nil 이면 형식 기본값
 }

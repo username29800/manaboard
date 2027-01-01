@@ -91,7 +91,7 @@
 {{if .Grants.Visible}}
 <section class="mb-panel" id="h-grants" aria-labelledby="s4">
   <h2 id="s4">{{template "i" "t-acl"}}권한</h2>
-  <p class="mb-muted">주체: <code>user:아이디</code> 또는 <code>doc:문서ID</code> (<code>*</code> = 전체). 객체: 문서 ID, <code>user:아이디</code>, <code>system:acl</code>, <code>system:create</code>(문서 생성 권한) 등. 단락은 <code>#단락ID</code>. 문서 안의 실효 권한 = 문서의 권한 ∧ 열람자의 권한.</p>
+  <p class="mb-muted">주체: <code>user:아이디</code> 또는 <code>doc:문서ID</code> (<code>*</code> = 전체). 객체: 문서 ID, <code>user:아이디</code>, <code>system:acl</code>, <code>system:create</code>(문서 생성 권한), <code>system:create-board</code>(게시판 생성 권한 — <code>user:아이디</code>에게 하나씩만, 문서 생성 권한도 필요) 등. 단락은 <code>#단락ID</code>. 문서 안의 실효 권한 = 문서의 권한 ∧ 열람자의 권한.</p>
   {{if .Grants.Writable}}
   <form method="post" action="/admin/grant" class="mb-form mb-row">
     <label>주체 <input name="who" required placeholder="user:alice"></label>

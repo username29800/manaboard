@@ -636,6 +636,54 @@ func (s *Store) Members(category string) []string {
 	return out
 }
 
+// BoardPosts 는 게시판의 글(휴지통 제외)을 만든 시각 최신순으로 돌려준다.
+func (s *Store) BoardPosts(board string) []Info {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var out []Info
+	for id := range s.members[board] {
+		if d, ok := s.docs[id]; ok && d.Trashed == nil {
+			out = append(out, d.info())
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].Created.Equal(out[j].Created) {
+			return out[i].Created.After(out[j].Created)
+		}
+		return out[i].ID > out[j].ID
+	})
+	return out
+}
+
+// NextPostID 는 게시판 글에 붙일 다음 ID("<게시판>/<번호>")를 제안한다. 지금 있는 문서, 휴지통의 문서,
+// 옛 이름(넘겨주기), 파기된 문서의 ID 를 모두 피해서 번호를 다시 쓰지 않는다. 동시에 두 글이 같은 번호를
+// 받으면 Create 가 ErrExists 를 돌려주므로 호출자가 다시 묻는다.
+func (s *Store) NextPostID(board string) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	prefix := board + "/"
+	var hi uint64
+	see := func(id string) {
+		rest, ok := strings.CutPrefix(id, prefix)
+		if !ok || rest == "" || len(rest) > 18 || strings.TrimLeft(rest, "0123456789") != "" {
+			return
+		}
+		if n, err := strconv.ParseUint(rest, 10, 64); err == nil && n > hi {
+			hi = n
+		}
+	}
+	for id := range s.docs {
+		see(id)
+	}
+	for id := range s.redirects {
+		see(id)
+	}
+	for id := range s.gens {
+		see(id)
+	}
+	return prefix + strconv.FormatUint(hi+1, 10)
+}
+
 // CategoryLog 는 주 분류 문서의 소속 변경 로그(최신순).
 func (s *Store) CategoryLog(id string) []CatEvent {
 	s.mu.RLock()
@@ -710,7 +758,7 @@ func (s *Store) Create(id string, typ TypeCode, by string, content string, meta 
 		return ErrExists
 	}
 	meta = cleanMeta(meta, id)
-	if err := s.checkCategoryLocked(meta.MainCategory, id); err != nil {
+	if err := s.checkCategoryLocked(meta.MainCategory, id, typ); err != nil {
 		return err
 	}
 	dek, err := s.newDEKLocked(id)
@@ -729,13 +777,21 @@ func (s *Store) Create(id string, typ TypeCode, by string, content string, meta 
 	return s.commitLocked(event.DocRevised, evRevised{ID: id, Rev: Revision{Rev: 1, Author: by, Time: now, Meta: meta, Comment: "생성", Sealed: sealed}})
 }
 
-func (s *Store) checkCategoryLocked(cat, self string) error {
+// ErrNotPostable 은 게시판에 올릴 수 없는 형식(type 1~3 이 아님)의 문서를 게시판에 넣으려 할 때.
+var ErrNotPostable = errors.New("doc: only reference, forum and workspace documents can be board posts")
+
+// checkCategoryLocked 는 주 분류 자리의 문서를 검사한다: 있는 주 분류(type 4) 또는 게시판(type 6)이어야 하고,
+// 게시판이면 소속 문서(typ)가 type 1~3 이어야 한다.
+func (s *Store) checkCategoryLocked(cat, self string, typ TypeCode) error {
 	if cat == "" {
 		return nil
 	}
 	c, ok := s.docs[cat]
-	if !ok || c.Type != TypeCategory || cat == self {
-		return fmt.Errorf("doc: main category %q must be an existing category (type 4) document", cat)
+	if !ok || !c.Type.Groups() || cat == self {
+		return fmt.Errorf("doc: main category %q must be an existing category (type 4) or board (type 6) document", cat)
+	}
+	if c.Type == TypeBoard && !typ.BoardPostable() {
+		return ErrNotPostable
 	}
 	return nil
 }
@@ -762,7 +818,7 @@ func (s *Store) Revise(id, by string, baseRev int, content string, meta Meta, co
 		return 0, ErrConflict
 	}
 	meta = cleanMeta(meta, id)
-	if err := s.checkCategoryLocked(meta.MainCategory, id); err != nil {
+	if err := s.checkCategoryLocked(meta.MainCategory, id, d.Type); err != nil {
 		return 0, err
 	}
 	sealed, err := s.sealLocked(d, "rev", []byte(content))

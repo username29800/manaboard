@@ -473,6 +473,9 @@ func (a *App) Grant(c Client, actor string, who acl.Principal, obj acl.Object, p
 	if !a.can(actor, Sec(SecGrants), acl.Write) {
 		return ErrDenied
 	}
+	if obj.Doc == BoardCreateObject.Doc && (obj.Section != "" || who.Kind != acl.UserPrincipal || who.ID == acl.Wildcard) {
+		return ErrBoardGrant // 게시판 생성 권한은 사용자에게 하나씩만 준다
+	}
 	err := a.Policy.Grant(actor, who, obj, perm)
 	a.audit(audit.Entry{Actor: actor, Action: "acl.set", Target: who.ID + "→" + obj.Doc + "#" + obj.Section, Detail: perm.String(), Result: result(err), Net: c.net()})
 	return err

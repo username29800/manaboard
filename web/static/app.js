@@ -12,6 +12,12 @@
   const M = (key, fallback, ...args) => { let s = MSG[key] || fallback; for (const a of args) s = s.replace(/%[sd]/, String(a)); return s; };
   window.mbMsg = M; // editor.js 와 공유
 
+  // 고르면 바로 적용되는 선택 상자(게시판 한 쪽 글 수 등). 스크립트가 없으면 옆의 적용 단추로 보낸다.
+  document.documentElement.classList.add("mb-js");
+  for (const sel of document.querySelectorAll("select[data-autosubmit]")) {
+    sel.addEventListener("change", () => sel.form && sel.form.requestSubmit());
+  }
+
   async function api(path, body) {
     const r = await fetch(path, {
       method: body === undefined ? "GET" : "POST",

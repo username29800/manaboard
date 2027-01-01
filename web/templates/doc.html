@@ -2,7 +2,7 @@
 <header class="mb-page-header" aria-label="페이지 헤더">
   <p class="mb-crumbs">
     <span class="mb-type">{{template "i" (printf "t-%s" .Info.Type)}}{{.Header.TypeName}}</span>
-    {{if .Header.MainCategory.Text}} · 주 분류: {{template "link" .Header.MainCategory}}{{end}}
+    {{if .Header.MainCategory.Text}} · {{if .Header.MainIsBoard}}{{t "board.crumb"}}{{else}}주 분류{{end}}: {{template "link" .Header.MainCategory}}{{end}}
     {{if .Header.Categories}} · 분류: {{range $i, $c := .Header.Categories}}{{if $i}}, {{end}}{{template "link" $c}}{{end}}{{end}}
   </p>
   <h1>{{.Header.Title}}</h1>
@@ -32,12 +32,14 @@
 {{if not .Info.Type.IsACL}}{{template "header" .}}{{end}}
 
 <nav class="mb-actions" aria-label="문서 작업">
-  {{if .CanEdit}}<a class="mb-primary" href="{{dochref .Info.ID}}?action=edit">{{template "i" "edit"}}{{if .Info.Type.IsThread}}헤드 편집{{else}}편집{{end}}</a>{{end}}
+  {{if and .Header.MainIsBoard .Header.MainCategory.Href}}<a href="{{.Header.MainCategory.Href}}">{{template "i" "back"}}{{t "board.back"}}</a>{{end}}
+  {{if and .Info.Type.IsBoard .CanPost}}<a class="mb-primary" href="{{dochref .Info.ID}}?action=write">{{template "i" "plus"}}{{t "board.write"}}</a>{{end}}
+  {{if .CanEdit}}<a{{if not .Info.Type.IsBoard}} class="mb-primary"{{end}} href="{{dochref .Info.ID}}?action=edit">{{template "i" "edit"}}{{if .Info.Type.IsThread}}헤드 편집{{else if .Info.Type.IsBoard}}{{t "board.edithead"}}{{else}}편집{{end}}</a>{{end}}
   <a href="{{dochref .Info.ID}}?action=history">{{template "i" "history"}}역사 (r{{.Info.Rev}})</a>
   {{if not $.ReadOnly}}<form method="post" action="{{dochref .Info.ID}}?action={{if .Watching}}unwatch{{else}}watch{{end}}" class="mb-inline"><button type="submit" aria-pressed="{{if .Watching}}true{{else}}false{{end}}">{{template "i" "eye"}}{{if .Watching}}주시 중{{else}}주시{{end}}</button></form>{{end}}
   {{if .Sub}}<a href="{{dochref .Info.ID}}">{{template "i" "back"}}원본 스레드로</a>{{end}}
   {{if .Info.Rev}}{{if gt .Info.Rev 1}}<a href="{{dochref .Info.ID}}?action=diff">{{template "i" "diff"}}마지막 변경 보기</a>{{end}}{{end}}
-  {{if and .CanManage (not .Info.Trashed) (not .Info.Type.IsCategory)}}
+  {{if and .CanManage (not .Info.Trashed) (not .Info.Type.Groups)}}
   <details class="mb-inline-details"><summary>{{template "i" "rename"}}이름 바꾸기</summary>
     <form method="post" action="{{dochref .Info.ID}}?action=rename" class="mb-form mb-row">
       <label>새 문서 ID <input name="to" required value="{{.Info.ID}}"></label>
@@ -88,6 +90,8 @@
   {{end}}
 {{else if .Info.Type.IsACL}}
   {{template "aclpage" $}}
+{{else if .Info.Type.IsBoard}}
+  {{template "board" .}}
 {{else}}
   <article class="mb-body mb-doc">{{safe .BodyHTML}}</article>
 {{end}}
@@ -154,16 +158,17 @@
 <form method="post" action="{{if .New}}/new{{else}}{{dochref .ID}}?action=edit{{end}}" class="mb-form mb-editor-form">
   {{if .New}}
   <fieldset class="mb-choices"><legend>{{t "edit.type"}}</legend>
-    <label class="mb-choice"><input type="radio" name="type" value="1" checked><span class="mb-tile-icon">{{template "i" "t-reference"}}</span><strong>{{t "edit.type.1"}}</strong><span>{{t "edit.type.1.d"}}</span></label>
-    <label class="mb-choice"><input type="radio" name="type" value="2"><span class="mb-tile-icon">{{template "i" "t-forum"}}</span><strong>{{t "edit.type.2"}}</strong><span>{{t "edit.type.2.d"}}</span></label>
-    <label class="mb-choice"><input type="radio" name="type" value="3"><span class="mb-tile-icon">{{template "i" "t-workspace"}}</span><strong>{{t "edit.type.3"}}</strong><span>{{t "edit.type.3.d"}}</span></label>
-    <label class="mb-choice"><input type="radio" name="type" value="4"><span class="mb-tile-icon">{{template "i" "t-category"}}</span><strong>{{t "edit.type.4"}}</strong><span>{{t "edit.type.4.d"}}</span></label>
+    <label class="mb-choice"><input type="radio" name="type" value="1"{{if eq .Type 1}} checked{{end}}><span class="mb-tile-icon">{{template "i" "t-reference"}}</span><strong>{{t "edit.type.1"}}</strong><span>{{t "edit.type.1.d"}}</span></label>
+    <label class="mb-choice"><input type="radio" name="type" value="2"{{if eq .Type 2}} checked{{end}}><span class="mb-tile-icon">{{template "i" "t-forum"}}</span><strong>{{t "edit.type.2"}}</strong><span>{{t "edit.type.2.d"}}</span></label>
+    <label class="mb-choice"><input type="radio" name="type" value="3"{{if eq .Type 3}} checked{{end}}><span class="mb-tile-icon">{{template "i" "t-workspace"}}</span><strong>{{t "edit.type.3"}}</strong><span>{{t "edit.type.3.d"}}</span></label>
+    <label class="mb-choice"><input type="radio" name="type" value="4"{{if eq .Type 4}} checked{{end}}><span class="mb-tile-icon">{{template "i" "t-category"}}</span><strong>{{t "edit.type.4"}}</strong><span>{{t "edit.type.4.d"}}</span></label>
+    {{if .CanBoard}}<label class="mb-choice"><input type="radio" name="type" value="6"{{if eq .Type 6}} checked{{end}}><span class="mb-tile-icon">{{template "i" "t-board"}}</span><strong>{{t "edit.type.6"}}</strong><span>{{t "edit.type.6.d"}}</span></label>{{end}}
   </fieldset>
   <label>문서 ID(제목 경로) <input name="id" value="{{.ID}}" required maxlength="200"></label>
   {{else}}<input type="hidden" name="base" value="{{.BaseRev}}">{{end}}
   <label>제목 <input name="title" value="{{.Meta.Title}}" maxlength="200"></label>
   <label>태그 <small>(쉼표로 구분)</small> <input name="tags" value="{{join .Meta.Tags ", "}}"></label>
-  <label>주 분류 <small>(type 4 문서 ID)</small> <input name="main" value="{{.Meta.MainCategory}}"></label>
+  <label>{{t "edit.main"}} <small>{{t "edit.main.hint"}}</small> <input name="main" value="{{.Meta.MainCategory}}"></label>
   <label>일반 분류 <small>(쉼표로 구분)</small> <input name="cats" value="{{join .Meta.Categories ", "}}"></label>
   <label class="mb-check"><input type="checkbox" name="toc" value="1" {{if .ShowTOC}}checked{{end}}> 목차 표시</label>
   <div class="mb-editor" data-preview="{{if .New}}/api/preview?doc={{else}}/api/preview?doc={{.ID}}{{end}}">
@@ -239,6 +244,8 @@
   {{if .CanCreate}}<li><a class="mb-tile" href="/new"><span class="mb-tile-icon">{{template "i" "plus"}}</span><strong>{{t "home.tile.new"}}</strong><span>{{t "home.tile.new.d"}}</span></a></li>{{end}}
   <li><form class="mb-tile mb-tile-mint mb-tile-form" action="/search" method="get" role="search"><span class="mb-tile-icon">{{template "i" "search"}}</span><label for="home-q"><strong>{{t "home.tile.search"}}</strong></label><span>{{t "home.tile.search.d"}}</span>
     <span class="mb-tile-field"><input id="home-q" name="q" type="search" required><button type="submit">{{template "i" "arrow"}}<span class="mb-sr">{{t "home.tile.search"}}</span></button></span></form></li>
+  <li><a class="mb-tile mb-tile-alt" href="/boards"><span class="mb-tile-icon">{{template "i" "t-board"}}</span><strong>{{t "home.tile.boards"}}</strong><span>{{t "home.tile.boards.d"}}</span></a></li>
+  <li><a class="mb-tile" href="/categories"><span class="mb-tile-icon">{{template "i" "t-category"}}</span><strong>{{t "home.tile.cats"}}</strong><span>{{t "home.tile.cats.d"}}</span></a></li>
   <li><a class="mb-tile" href="/inbox"><span class="mb-tile-icon">{{template "i" "bell"}}</span><strong>{{t "home.tile.inbox"}}{{if .Unread}} <span class="mb-count">{{.Unread}}</span>{{end}}</strong><span>{{t "home.tile.inbox.d"}}</span></a></li>
   {{if not .ReadOnly}}<li><a class="mb-tile mb-tile-grass" href="/me"><span class="mb-tile-icon">{{template "i" "user"}}</span><strong>{{t "home.tile.me"}}</strong><span>{{t "home.tile.me.d"}}</span></a></li>{{end}}
   <li><a class="mb-tile mb-tile-mint" href="/w/도움말:문법"><span class="mb-tile-icon">{{template "i" "book"}}</span><strong>{{t "home.tile.help"}}</strong><span>{{t "home.tile.help.d"}}</span></a></li>

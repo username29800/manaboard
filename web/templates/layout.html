@@ -25,6 +25,7 @@
   <nav class="mb-nav" aria-label="{{t "nav.main"}}">
     {{- if .Browse}}
     {{if .CanCreate}}<a href="/new" class="mb-cta"{{if eq .Path "/new"}} aria-current="page"{{end}}>{{template "i" "plus"}}<span class="mb-label">{{t "nav.new"}}</span></a>{{end}}
+    <a href="/boards"{{if eq .Path "/boards"}} aria-current="page"{{end}}>{{template "i" "t-board"}}<span class="mb-label">{{t "nav.boards"}}</span></a>
     {{if .CanAdmin}}<a href="/w/system:acl">{{template "i" "shield"}}<span class="mb-label">{{t "nav.admin"}}</span></a>{{end}}
     <a href="/inbox"{{if eq .Path "/inbox"}} aria-current="page"{{end}}>{{template "i" "bell"}}<span class="mb-label">{{t "nav.inbox"}}</span>{{if .Unread}} <span class="mb-count" aria-label="{{t "nav.unread" .Unread}}">{{.Unread}}</span>{{end}}</a>
     {{- end}}
