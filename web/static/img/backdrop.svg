@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="o1"><stop offset="0" stop-color="#3333ff" stop-opacity=".16"/><stop offset="1" stop-color="#3333ff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="o2"><stop offset="0" stop-color="#792bee" stop-opacity=".14"/><stop offset="1" stop-color="#792bee" stop-opacity="0"/></radialGradient>
+    <radialGradient id="o3"><stop offset="0" stop-color="#66ffcc" stop-opacity=".22"/><stop offset="1" stop-color="#66ffcc" stop-opacity="0"/></radialGradient>
+    <marker id="ah" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#3333ff" fill-opacity=".28"/>
+    </marker>
+  </defs>
+  <circle cx="110" cy="160" r="260" fill="url(#o1)"/>
+  <circle cx="1110" cy="120" r="230" fill="url(#o2)"/>
+  <circle cx="1020" cy="760" r="300" fill="url(#o3)"/>
+  <circle cx="220" cy="820" r="200" fill="url(#o2)"/>
+  <g fill="none" stroke="#3333ff" stroke-opacity=".22" stroke-width="3" stroke-dasharray="2 14" stroke-linecap="round">
+    <path d="M60 420C220 330 330 520 500 440" marker-end="url(#ah)"/>
+    <path d="M1150 330C1010 270 930 420 800 380" marker-end="url(#ah)"/>
+    <path d="M640 860C700 760 820 770 880 690" marker-end="url(#ah)"/>
+  </g>
+  <g fill="#66ffcc" fill-opacity=".55">
+    <path d="M300 110l5 14 14 5-14 5-5 14-5-14-14-5 14-5z"/>
+    <path d="M930 520l4 11 11 4-11 4-4 11-4-11-11-4 11-4z"/>
+    <path d="M160 620l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/>
+  </g>
+  <g fill="#792bee" fill-opacity=".25">
+    <circle cx="620" cy="90" r="4"/><circle cx="1060" cy="470" r="5"/><circle cx="420" cy="700" r="3"/><circle cx="80" cy="300" r="3"/>
+  </g>
+</svg>

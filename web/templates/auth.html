@@ -1,11 +1,14 @@
 {{define "login"}}
 <section class="mb-card" aria-labelledby="t">
-  <h1 id="t">{{t "login.title"}}</h1>
+  {{template "steps" 5}}
+  <h1 id="t">{{template "i" "key"}}{{t "login.title"}}</h1>
+  {{template "guide" "login.guide"}}
   <form id="login-form" class="mb-form">
     <label>{{t "login.user"}} <input id="user" name="user" autocomplete="username" required pattern="[a-z0-9][a-z0-9_\-]{2,31}"></label>
-    <label>{{t "login.keyfile"}} <input id="keyfile" type="file" accept=".mbkey" required></label>
+    <label class="mb-drop">{{template "i" "upload"}}<span>{{t "login.keyfile"}} — {{t "login.pick"}}</span>
+      <input id="keyfile" type="file" accept=".mbkey" required></label>
     <label>{{t "login.passphrase"}} <input id="passphrase" type="password" autocomplete="current-password" required></label>
-    <button type="submit">{{t "login.submit"}}</button>
+    <button type="submit" class="mb-btn-lg">{{template "i" "login"}}{{t "login.submit"}}</button>
   </form>
   <p id="status" role="status" aria-live="polite"></p>
   <p class="mb-muted">{{t "login.help.nokey"}} <a href="/recover">{{t "login.help.recover"}}</a>{{t "login.help.recover2"}} {{t "login.help.noacct"}} <a href="/signup">{{t "nav.signup"}}</a>.</p>
@@ -14,11 +17,13 @@
 
 {{define "signup"}}
 <section class="mb-card" aria-labelledby="t">
-  <h1 id="t">{{t "signup.title"}}</h1>
+  {{template "steps" 1}}
+  <h1 id="t">{{template "i" "signup"}}{{t "signup.title"}}</h1>
   {{if eq .Data "closed"}}
-  <p>{{t "signup.closed"}}</p>
+  <div class="mb-empty"><img src="/static/img/mana.svg" alt=""><p>{{t "signup.closed"}}</p></div>
   {{else}}
   <p class="mb-muted">{{t "signup.intro"}}</p>
+  <aside class="mb-guide mb-point" role="note"><span class="mb-guide-orb">{{template "i" "bulb"}}</span><div><strong class="mb-guide-title">{{t "signup.guide.title"}}</strong><p>{{t "signup.guide.text"}}</p></div></aside>
   <form method="post" action="/signup" class="mb-form">
     {{if eq .Data "invite"}}<label>{{t "signup.invite"}} <input name="invite" required autocomplete="off" spellcheck="false"></label>{{end}}
     <label>{{t "signup.user"}} <small>{{t "signup.user.hint"}}</small>
@@ -26,7 +31,7 @@
     <label>{{t "signup.pw"}} <small>{{t "signup.pw.hint"}}</small>
       <input name="password" type="password" autocomplete="new-password" required minlength="15"></label>
     <label>{{t "signup.pw2"}} <input name="password2" type="password" autocomplete="new-password" required minlength="15"></label>
-    <button type="submit">{{t "signup.submit"}}</button>
+    <button type="submit" class="mb-btn-lg">{{template "i" "send"}}{{t "signup.submit"}}</button>
   </form>
   {{end}}
 </section>
@@ -34,12 +39,14 @@
 
 {{define "recover"}}
 <section class="mb-card" aria-labelledby="t">
-  <h1 id="t">{{t "recover.title"}}</h1>
+  {{template "steps" 3}}
+  <h1 id="t">{{template "i" "login"}}{{t "recover.title"}}</h1>
+  {{template "guide" "recover.guide"}}
   <p class="mb-muted">{{t "recover.intro"}}</p>
   <form method="post" action="/recover" class="mb-form">
     <label>{{t "recover.user"}} <input name="user" autocomplete="username" required></label>
     <label>{{t "recover.pw"}} <input name="password" type="password" autocomplete="current-password" required></label>
-    <button type="submit">{{t "recover.submit"}}</button>
+    <button type="submit" class="mb-btn-lg">{{template "i" "login"}}{{t "recover.submit"}}</button>
   </form>
   <details class="mb-more">
     <summary>{{t "recover.code.open"}}</summary>
@@ -49,7 +56,7 @@
       <label>{{t "recover.code"}} <input name="code" autocomplete="one-time-code" required spellcheck="false"></label>
       <label>{{t "recover.newpw"}} <small>{{t "recover.newpw.hint"}}</small> <input name="password" type="password" autocomplete="new-password" required minlength="15"></label>
       <label>{{t "recover.newpw2"}} <input name="password2" type="password" autocomplete="new-password" required minlength="15"></label>
-      <button type="submit">{{t "recover.code.submit"}}</button>
+      <button type="submit">{{template "i" "shield"}}{{t "recover.code.submit"}}</button>
     </form>
   </details>
 </section>
@@ -57,9 +64,10 @@
 
 {{define "twofa"}}
 <section class="mb-card" aria-labelledby="t">
-  <h1 id="t">{{t "twofa.title"}}</h1>
+  <h1 id="t">{{template "i" "shield"}}{{t "twofa.title"}}</h1>
   <p>{{t "twofa.intro"}}</p>
-  <button type="button" id="wa-login">{{t "twofa.submit"}}</button>
+  <aside class="mb-guide mb-point" role="note"><span class="mb-guide-orb">{{template "i" "bulb"}}</span><div><p>{{t "twofa.guide"}}</p></div></aside>
+  <button type="button" id="wa-login" class="mb-btn-lg">{{template "i" "key"}}{{t "twofa.submit"}}</button>
   <p id="status" role="status" aria-live="polite"></p>
 </section>
 {{end}}

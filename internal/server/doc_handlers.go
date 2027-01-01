@@ -35,7 +35,7 @@ func pageParam(r *http.Request) int {
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request, rc reqCtx) {
 	pg := s.a.RecentVisible(rc.sess.UserID, pageParam(r), listPageSize)
-	s.render(w, r, 200, "list", view{Title: tr(r, "list.recent"), Data: listView{Heading: tr(r, "list.recent"), Docs: pg.Items, Page: pg.Page, Pages: pg.Pages, Base: "/?p="}})
+	s.render(w, r, 200, "home", view{Title: tr(r, "home.title"), Data: listView{Heading: tr(r, "list.recent"), Docs: pg.Items, Page: pg.Page, Pages: pg.Pages, Base: "/?p="}})
 }
 
 func (s *Server) search(w http.ResponseWriter, r *http.Request, rc reqCtx) {

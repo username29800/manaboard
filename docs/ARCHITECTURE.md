@@ -34,8 +34,9 @@ internal/
                     백업·복원, 전문 검색, 사용자 한도, 모니터링 수치, 데이터 형식 버전
   server            라우팅 · 화면(html/template, 언어별 묶음) · 보안 헤더 · CSRF · TLS · 모니터링 수신기
 web/
-  templates/        서버 렌더링 화면
+  templates/        서버 렌더링 화면 (icons.html: 아이콘 스프라이트·안내 상자·단계 띠 부분 템플릿)
   static/           app.css · app.js · editor.js (+ 빌드 시 wasm_exec.js, manakey.wasm)
+  static/img/       마나 로고·배경·화살표·풀밭 SVG (배경 장식과 CSS mask 용)
   help/syntax.md    첫 기동 때 "도움말:문법" 문서로 심는 문법 안내
 deploy/             설정 예시, systemd 유닛, Windows 작업 등록 스크립트, Containerfile(scratch)
 ```
@@ -152,12 +153,21 @@ Active ── 백업 비밀번호 ──► [WebAuthn 등록 시 2차 인증] �
 | `/login`, `/signup`, `/recover`, `/recover/code`, `/2fa` | 키 파일 로그인, 가입 신청, 백업 비밀번호·복구 코드 로그인, WebAuthn |
 | `/me`, `/me/sessions` | 마이페이지, 로그인 기기 관리 |
 | `/inbox` | 알림 |
-| `/`, `/search?q=&p=`, `/new` | 최근 문서(쪽 나눔), 전문 검색, 새 문서 |
+| `/`, `/search?q=&p=`, `/new` | 처음 화면(바로 가기 타일·흐름 안내·최근 문서), 전문 검색, 새 문서 |
 | `/w/{문서}` (`?rev=`, `?sub=`, `?action=edit\|history\|diff`) | 문서 보기·편집·역사·비교 (POST: revert, rename, trash, restore, watch, unwatch) |
 | `/lang` (POST) | 화면 언어 선택(쿠키) |
 | `/files?d=&n=&t=` | 워크스페이스 파일(샌드박스 CSP, 안전한 이미지만 inline) |
 | `/w/system:acl` | ACL 시스템 문서(관리 화면) |
 | `/api/transparency` | 최신 서명 체크포인트 + 서버 공개키(로그인 불필요) |
+
+### 화면 테마 "마나"
+
+- 색 역할: 마나 `#3333ff`/`#1a1aff`(머리띠·주 버튼·링크·현재 단계), 마나-alt `#792bee`/`#6a13ec`(그라데이션 짝·보조 영역),
+  민트 `#80ffd5`/`#66ffcc`(배지·안내 상자·어두운 바탕의 포커스), 풀밭 `#66ff99`/`#5fed8e`(바닥 풀밭·완료·빈 화면). 모두 `app.css` 의 `:root` 변수이며 어두운 모드 값도 함께 둔다.
+- 민트·풀밭은 밝은 색이라 그 위 글자는 늘 짙은 남색(`--ink-light`)을 쓴다. 밝은 모드 포커스 링은 마나, 어두운 모드는 민트.
+- 그래픽은 모두 같은 출처 정적 파일이다: 배경 장식은 `img/backdrop.svg`, 단계·흐름을 잇는 화살표와 안내 상자의 곡선 화살표, 바닥 풀밭 물결은 SVG 를 CSS `mask` 로 써서 테마 색을 입힌다. 인라인 스타일·스크립트는 그대로 쓰지 않는다.
+- 아이콘은 `icons.html` 의 `<symbol>` 스프라이트를 페이지에 한 번 넣고 `{{template "i" "이름"}}` 로 쓴다. 장식이므로 `aria-hidden`, 뜻은 옆 글자가 전한다. 좁은 화면에서는 머리띠 메뉴가 아이콘만 남고 글자는 화면 읽기용으로 숨는다.
+- 안내 문구(`*.guide.title/text`, `home.*`, `steps.*`, `edit.type.*`)는 i18n 목록에 ko·en 으로 있다. 문서·관리 화면의 기존 본문 문구는 아직 한국어만 있다.
 
 ## 전문 검색
 

@@ -1,11 +1,34 @@
 {{define "me"}}
 {{with .Data}}
-<h1>{{t "me.title"}} <small class="mb-muted">{{.Account.ID}} · {{.ScopeName}}</small></h1>
+<section class="mb-hero" aria-labelledby="me-h">
+  <img src="/static/img/mana.svg" alt="" width="88" height="88">
+  <div>
+    <h1 id="me-h">{{t "me.title"}}</h1>
+    <p>{{.Account.ID}} · {{.ScopeName}}</p>
+  </div>
+</section>
 
-{{if .Full}}<p class="mb-muted">{{t "me.usage"}}: {{t "me.usage.docs" .Usage.Docs (limit .Usage.DocsLimit (t "me.usage.unlimited"))}} · {{t "me.usage.files" (bytes .Usage.FileBytes) (limit .Usage.FileBytesLimit (t "me.usage.unlimited"))}}</p>{{end}}
+{{if .Full}}
+{{template "guide" "me.guide.full"}}
+<section class="mb-panel" aria-labelledby="usage-h">
+  <h2 id="usage-h">{{template "i" "gauge"}}{{t "me.usage"}}</h2>
+  <div class="mb-meters">
+    <div class="mb-meter"><b>{{t "me.usage.docs.label"}}</b>
+      {{if ge .Usage.DocsLimit 0}}<progress value="{{.Usage.Docs}}" max="{{.Usage.DocsLimit}}" aria-label="{{t "me.usage.docs.label"}}"></progress>{{end}}
+      <small>{{t "me.usage.docs" .Usage.Docs (limit .Usage.DocsLimit (t "me.usage.unlimited"))}}</small></div>
+    <div class="mb-meter"><b>{{t "me.usage.files.label"}}</b>
+      {{if ge .Usage.FileBytesLimit 0}}<progress value="{{.Usage.FileBytes}}" max="{{.Usage.FileBytesLimit}}" aria-label="{{t "me.usage.files.label"}}"></progress>{{end}}
+      <small>{{t "me.usage.files" (bytes .Usage.FileBytes) (limit .Usage.FileBytesLimit (t "me.usage.unlimited"))}}</small></div>
+  </div>
+</section>
+{{else}}
+{{template "steps" 4}}
+<aside class="mb-guide mb-point" role="note"><span class="mb-guide-orb">{{template "i" "bulb"}}</span><div><strong class="mb-guide-title">{{t "me.guide.enroll.title"}}</strong><p>{{t "me.guide.enroll.text"}}</p>
+  <a class="mb-btn" href="#keys">{{template "i" "key"}}{{t "me.goto.keys"}}</a></div></aside>
+{{end}}
 
-<section aria-labelledby="sessions-h" id="sessions">
-  <h2 id="sessions-h">{{t "me.sessions"}}</h2>
+<section class="mb-panel" aria-labelledby="sessions-h" id="sessions">
+  <h2 id="sessions-h">{{template "i" "device"}}{{t "me.sessions"}}</h2>
   <div class="mb-scroll">
   <table>
     <thead><tr><th scope="col">{{t "me.sessions.device"}}</th><th scope="col">{{t "me.sessions.method"}}</th><th scope="col">{{t "me.sessions.net"}}</th><th scope="col">{{t "me.sessions.created"}}</th><th scope="col">{{t "me.sessions.seen"}}</th><th scope="col"><span class="mb-sr">{{t "common.actions"}}</span></th></tr></thead>
@@ -23,8 +46,8 @@
   <p class="mb-muted">{{t "me.sessions.note"}}</p>
 </section>
 
-<section aria-labelledby="keys">
-  <h2 id="keys">{{t "me.keys"}} <small>({{len .Account.Keys}}/{{.MaxKeys}})</small></h2>
+<section class="mb-panel" aria-labelledby="keys">
+  <h2 id="keys">{{template "i" "key"}}{{t "me.keys"}} <small>({{len .Account.Keys}}/{{.MaxKeys}})</small></h2>
   {{if .Account.Keys}}
   <div class="mb-scroll">
   <table>
@@ -46,14 +69,14 @@
     <label>{{t "me.keys.label"}} <input id="kg-label" maxlength="64" required></label>
     <label>{{t "me.keys.pass"}} <small>{{t "me.keys.pass.hint"}}</small> <input id="kg-pass" type="password" autocomplete="new-password" minlength="15" required></label>
     <label>{{t "me.keys.pass2"}} <input id="kg-pass2" type="password" autocomplete="new-password" minlength="15" required></label>
-    <button type="submit">{{t "me.keys.submit"}}</button>
+    <button type="submit" class="mb-btn-lg">{{template "i" "spark"}}{{t "me.keys.submit"}}</button>
   </form>
   <p id="kg-status" role="status" aria-live="polite"></p>
   {{end}}
 </section>
 
-<section aria-labelledby="wa">
-  <h2 id="wa">{{t "me.wa"}}</h2>
+<section class="mb-panel" aria-labelledby="wa">
+  <h2 id="wa">{{template "i" "shield"}}{{t "me.wa"}}</h2>
   <p class="mb-muted">{{t "me.wa.intro"}}</p>
   {{if .Account.WebAuthn}}
   <ul>
@@ -64,29 +87,29 @@
   </ul>
   {{end}}
   {{if .Full}}
-  <form id="wa-register" class="mb-form"><label>{{t "me.wa.label"}} <input id="wa-label" maxlength="64" required></label><button type="submit">{{t "me.wa.submit"}}</button></form>
+  <form id="wa-register" class="mb-form"><label>{{t "me.wa.label"}} <input id="wa-label" maxlength="64" required></label><button type="submit">{{template "i" "plus"}}{{t "me.wa.submit"}}</button></form>
   <p id="wa-status" role="status" aria-live="polite"></p>
   {{else}}<p class="mb-muted">{{t "me.wa.fullonly"}}</p>{{end}}
 </section>
 
-<section aria-labelledby="pw">
-  <h2 id="pw">{{t "me.pw"}}</h2>
+<section class="mb-panel" aria-labelledby="pw">
+  <h2 id="pw">{{template "i" "key"}}{{t "me.pw"}}</h2>
   <form method="post" action="/me/password" class="mb-form">
     <label>{{t "me.pw.current"}} <input name="current" type="password" autocomplete="current-password" required></label>
     <label>{{t "me.pw.new"}} <input name="next" type="password" autocomplete="new-password" minlength="15" required></label>
     <label>{{t "me.pw.new2"}} <input name="next2" type="password" autocomplete="new-password" minlength="15" required></label>
-    <button type="submit">{{t "me.pw.submit"}}</button>
+    <button type="submit">{{template "i" "save"}}{{t "me.pw.submit"}}</button>
   </form>
 </section>
 
 {{if .Full}}
-<section aria-labelledby="del">
-  <h2 id="del">{{t "me.del"}}</h2>
+<section class="mb-panel" aria-labelledby="del">
+  <h2 id="del">{{template "i" "trash"}}{{t "me.del"}}</h2>
   <p class="mb-muted">{{t "me.del.intro"}}</p>
   <form method="post" action="/me/delete" class="mb-form">
     <label>{{t "me.del.pw"}} <input name="password" type="password" autocomplete="current-password" required></label>
     <label class="mb-check"><input type="checkbox" name="confirm" value="yes" required> {{t "me.del.confirm"}}</label>
-    <button type="submit" class="mb-danger">{{t "me.del.submit"}}</button>
+    <button type="submit" class="mb-danger">{{template "i" "trash"}}{{t "me.del.submit"}}</button>
   </form>
 </section>
 {{end}}
@@ -101,15 +124,16 @@
 {{end}}
 
 {{define "inbox"}}
-<h1>{{t "inbox.title"}}</h1>
+<h1 class="mb-section-title">{{template "i" "bell"}}{{t "inbox.title"}}</h1>
 {{with .Data}}
 {{if .Items}}
-<form method="post" action="/inbox/read" class="mb-inline"><button type="submit">{{t "inbox.readall"}}</button></form>
+<form method="post" action="/inbox/read" class="mb-inline"><button type="submit">{{template "i" "check"}}{{t "inbox.readall"}}</button></form>
 <ul class="mb-inbox">
   {{range .Items}}
   <li><time>{{fmtTime .At}}</time> {{if .Href}}<a href="{{.Href}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{if .By}} <small>· {{.By}}</small>{{end}}</li>
   {{end}}
 </ul>
-{{else}}<p class="mb-muted">{{t "inbox.empty"}}</p>{{end}}
+{{else}}<div class="mb-empty"><img src="/static/img/mana.svg" alt=""><p>{{t "inbox.empty"}}</p></div>{{end}}
+{{template "guide" "inbox.guide"}}
 {{end}}
 {{end}}

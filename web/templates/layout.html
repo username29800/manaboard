@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>{{.Title}} · manaboard</title>
+  <link rel="icon" href="/static/img/mana.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/app.css" integrity="{{sri "app.css"}}">
   {{- range .Scripts}}
   <script src="/static/{{.}}" integrity="{{sri .}}" defer></script>
@@ -12,37 +13,41 @@
 </head>
 <body data-page="{{.Page}}" data-wasm-sri="{{sri "manakey.wasm"}}" data-i18n="{{.JSMsg}}">
 <a class="mb-skip" href="#main">{{t "site.skip"}}</a>
+{{template "icons"}}
 <header class="mb-top">
-  <a href="/" class="mb-brand">manaboard</a>
+  <a href="/" class="mb-brand"><img class="mb-logo" src="/static/img/mana.svg" alt="" width="36" height="36"><span>manaboard<small>{{t "site.tagline"}}</small></span></a>
   {{- if .Full}}
   <form action="/search" method="get" class="mb-search" role="search">
+    {{template "i" "search"}}
     <input name="q" type="search" placeholder="{{t "nav.search"}}" aria-label="{{t "nav.search"}}" value="{{.Query}}">
   </form>
   {{- end}}
   <nav class="mb-nav" aria-label="{{t "nav.main"}}">
     {{- if .Full}}
-    {{if .CanCreate}}<a href="/new">{{t "nav.new"}}</a>{{end}}
-    {{if .CanAdmin}}<a href="/w/system:acl">{{t "nav.admin"}}</a>{{end}}
-    <a href="/inbox">{{t "nav.inbox"}}{{if .Unread}} <span class="mb-count" aria-label="{{t "nav.unread" .Unread}}">{{.Unread}}</span>{{end}}</a>
+    {{if .CanCreate}}<a href="/new" class="mb-cta"{{if eq .Path "/new"}} aria-current="page"{{end}}>{{template "i" "plus"}}<span class="mb-label">{{t "nav.new"}}</span></a>{{end}}
+    {{if .CanAdmin}}<a href="/w/system:acl">{{template "i" "shield"}}<span class="mb-label">{{t "nav.admin"}}</span></a>{{end}}
+    <a href="/inbox"{{if eq .Path "/inbox"}} aria-current="page"{{end}}>{{template "i" "bell"}}<span class="mb-label">{{t "nav.inbox"}}</span>{{if .Unread}} <span class="mb-count" aria-label="{{t "nav.unread" .Unread}}">{{.Unread}}</span>{{end}}</a>
     {{- end}}
     {{- if .User}}
-    <a href="/me">{{.User}}</a>
-    <form method="post" action="/logout" class="mb-inline"><button type="submit">{{t "nav.logout"}}</button></form>
+    <a href="/me"{{if eq .Path "/me"}} aria-current="page"{{end}} title="{{t "nav.me"}}">{{template "i" "user"}}<span class="mb-label">{{.User}}</span></a>
+    <form method="post" action="/logout" class="mb-inline"><button type="submit">{{template "i" "logout"}}<span class="mb-label">{{t "nav.logout"}}</span></button></form>
     {{- else}}
-    <a href="/login">{{t "nav.login"}}</a> <a href="/signup">{{t "nav.signup"}}</a>
+    <a href="/login"{{if eq .Path "/login"}} aria-current="page"{{end}}>{{template "i" "login"}}<span class="mb-label">{{t "nav.login"}}</span></a>
+    <a href="/signup"{{if eq .Path "/signup"}} aria-current="page"{{end}}>{{template "i" "signup"}}<span class="mb-label">{{t "nav.signup"}}</span></a>
     {{- end}}
   </nav>
 </header>
 <main id="main" tabindex="-1">
-  {{- if .Flash}}<p class="mb-flash" role="status">{{.Flash}}</p>{{end}}
-  {{- if .Error}}<p class="mb-error" role="alert">{{.Error}}</p>{{end}}
+  {{- if .Flash}}<p class="mb-flash" role="status">{{template "i" "check"}}<span>{{.Flash}}</span></p>{{end}}
+  {{- if .Error}}<p class="mb-error" role="alert">{{template "i" "info"}}<span>{{.Error}}</span></p>{{end}}
   {{template "content" .}}
 </main>
 <footer class="mb-foot">
+  <span class="mb-foot-brand"><img src="/static/img/mana.svg" alt="" width="22" height="22">manaboard · {{t "site.tagline"}}</span>
   <span id="mb-transparency" role="status" aria-live="polite"></span>
   <form method="post" action="/lang" class="mb-lang">
     <input type="hidden" name="back" value="{{.Path}}">
-    <label>{{t "nav.language"}}
+    <label>{{template "i" "globe"}}<span class="mb-sr">{{t "nav.language"}}</span>
       <select name="lang">{{range .Languages}}<option value="{{.}}"{{if eq . $.Lang}} selected{{end}}>{{index $.LangNames .}}</option>{{end}}</select></label>
     <button type="submit">{{t "nav.language.go"}}</button>
   </form>

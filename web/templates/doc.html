@@ -1,7 +1,7 @@
 {{define "header"}}
 <header class="mb-page-header" aria-label="페이지 헤더">
   <p class="mb-crumbs">
-    <span class="mb-type">{{.Header.TypeName}}</span>
+    <span class="mb-type">{{template "i" (printf "t-%s" .Info.Type)}}{{.Header.TypeName}}</span>
     {{if .Header.MainCategory.Text}} · 주 분류: {{template "link" .Header.MainCategory}}{{end}}
     {{if .Header.Categories}} · 분류: {{range $i, $c := .Header.Categories}}{{if $i}}, {{end}}{{template "link" $c}}{{end}}{{end}}
   </p>
@@ -27,26 +27,26 @@
 {{if .OldRev}}<p class="mb-flash">예전 판(r{{.Rev.Rev}})을 보고 있습니다. <a href="{{dochref .Info.ID}}">최신 판 보기</a> · <a href="{{dochref .Info.ID}}?action=diff&amp;from={{.Rev.Rev}}&amp;to={{.Info.Rev}}">최신 판과 비교</a></p>{{end}}
 {{if .RedirectedFrom}}<p class="mb-flash">{{.RedirectedFrom}} 에서 넘어왔습니다(문서 이름이 바뀌었습니다).</p>{{end}}
 {{if .Info.Trashed}}<div class="mb-flash mb-warn" role="status">이 문서는 휴지통에 있습니다({{.Info.Trashed.By}} · {{fmtTime .Info.Trashed.At}}). 목록·검색에 나오지 않고 고칠 수 없습니다.
-  {{if .CanManage}}<form method="post" action="{{dochref .Info.ID}}?action=restore" class="mb-inline"><button type="submit">되살리기</button></form>{{end}}
+  {{if .CanManage}}<form method="post" action="{{dochref .Info.ID}}?action=restore" class="mb-inline"><button type="submit">{{template "i" "restore"}}되살리기</button></form>{{end}}
 </div>{{end}}
 {{if not .Info.Type.IsACL}}{{template "header" .}}{{end}}
 
 <nav class="mb-actions" aria-label="문서 작업">
-  {{if .CanEdit}}<a href="{{dochref .Info.ID}}?action=edit">{{if .Info.Type.IsThread}}헤드 편집{{else}}편집{{end}}</a>{{end}}
-  <a href="{{dochref .Info.ID}}?action=history">역사 (r{{.Info.Rev}})</a>
-  <form method="post" action="{{dochref .Info.ID}}?action={{if .Watching}}unwatch{{else}}watch{{end}}" class="mb-inline"><button type="submit" aria-pressed="{{if .Watching}}true{{else}}false{{end}}">{{if .Watching}}주시 중{{else}}주시{{end}}</button></form>
-  {{if .Sub}}<a href="{{dochref .Info.ID}}">원본 스레드로</a>{{end}}
-  {{if .Info.Rev}}{{if gt .Info.Rev 1}}<a href="{{dochref .Info.ID}}?action=diff">마지막 변경 보기</a>{{end}}{{end}}
+  {{if .CanEdit}}<a class="mb-primary" href="{{dochref .Info.ID}}?action=edit">{{template "i" "edit"}}{{if .Info.Type.IsThread}}헤드 편집{{else}}편집{{end}}</a>{{end}}
+  <a href="{{dochref .Info.ID}}?action=history">{{template "i" "history"}}역사 (r{{.Info.Rev}})</a>
+  <form method="post" action="{{dochref .Info.ID}}?action={{if .Watching}}unwatch{{else}}watch{{end}}" class="mb-inline"><button type="submit" aria-pressed="{{if .Watching}}true{{else}}false{{end}}">{{template "i" "eye"}}{{if .Watching}}주시 중{{else}}주시{{end}}</button></form>
+  {{if .Sub}}<a href="{{dochref .Info.ID}}">{{template "i" "back"}}원본 스레드로</a>{{end}}
+  {{if .Info.Rev}}{{if gt .Info.Rev 1}}<a href="{{dochref .Info.ID}}?action=diff">{{template "i" "diff"}}마지막 변경 보기</a>{{end}}{{end}}
   {{if and .CanManage (not .Info.Trashed) (not .Info.Type.IsCategory)}}
-  <details class="mb-inline-details"><summary>이름 바꾸기</summary>
+  <details class="mb-inline-details"><summary>{{template "i" "rename"}}이름 바꾸기</summary>
     <form method="post" action="{{dochref .Info.ID}}?action=rename" class="mb-form mb-row">
       <label>새 문서 ID <input name="to" required value="{{.Info.ID}}"></label>
       <button type="submit">바꾸기</button>
     </form>
   </details>
   {{end}}
-  {{if and .CanManage (not .Info.Trashed)}}<form method="post" action="{{dochref .Info.ID}}?action=trash" class="mb-inline mb-confirm" data-confirm="문서를 휴지통으로 옮깁니다. 나중에 되살릴 수 있습니다."><button type="submit">휴지통</button></form>{{end}}
-  {{if .CanPurge}}<form method="post" action="{{dochref .Info.ID}}?action=purge" class="mb-inline mb-confirm" data-confirm="문서를 파기하면 본문·글·첨부가 영구히 복호화 불가능해집니다. 계속할까요?"><button type="submit" class="mb-danger">파기</button></form>{{end}}
+  {{if and .CanManage (not .Info.Trashed)}}<form method="post" action="{{dochref .Info.ID}}?action=trash" class="mb-inline mb-confirm" data-confirm="문서를 휴지통으로 옮깁니다. 나중에 되살릴 수 있습니다."><button type="submit">{{template "i" "trash"}}휴지통</button></form>{{end}}
+  {{if .CanPurge}}<form method="post" action="{{dochref .Info.ID}}?action=purge" class="mb-inline mb-confirm" data-confirm="문서를 파기하면 본문·글·첨부가 영구히 복호화 불가능해집니다. 계속할까요?"><button type="submit" class="mb-danger">{{template "i" "fire"}}파기</button></form>{{end}}
 </nav>
 
 {{if .Info.Type.IsThread}}
@@ -99,7 +99,7 @@
   <input type="hidden" name="kind" value="normal">
   <input type="hidden" name="sub" value="{{.Sub}}">
   <label>새 글 <textarea name="content" rows="5" required data-editor="article"></textarea></label>
-  <button type="submit">게시</button>
+  <button type="submit">{{template "i" "send"}}게시</button>
 </form>
 {{end}}
 
@@ -119,7 +119,7 @@
 
 {{define "files"}}
 <section class="mb-files" aria-labelledby="files">
-  <h2 id="files">파일 저장소</h2>
+  <h2 id="files">{{template "i" "t-workspace"}}파일 저장소</h2>
   {{if .Files}}
   <table>
     <thead><tr><th>파일</th>{{range .FileTags}}<th>{{.}}</th>{{end}}<th></th></tr></thead>
@@ -136,7 +136,7 @@
   <form method="post" action="{{dochref .Info.ID}}?action=upload" enctype="multipart/form-data" class="mb-form mb-row">
     <label>파일 <input type="file" name="file" required></label>
     <label>태그 <select name="tag">{{range .FileTags}}{{if ne . "base"}}<option>{{.}}</option>{{end}}{{end}}</select></label>
-    <button type="submit">올리기</button>
+    <button type="submit">{{template "i" "upload"}}올리기</button>
   </form>
   <form method="post" action="{{dochref .Info.ID}}?action=tag-request" class="mb-form mb-row">
     <label>새 태그 요청(관리자 승인) <input name="tag" pattern="[a-z0-9][a-z0-9._\-]{0,63}" required></label>
@@ -149,13 +149,17 @@
 
 {{define "edit"}}
 {{with .Data}}
-<h1>{{if .New}}새 문서{{else}}편집: {{.ID}}{{end}}</h1>
+<h1 class="mb-section-title">{{if .New}}{{template "i" "plus"}}새 문서{{else}}{{template "i" "edit"}}편집: {{.ID}}{{end}}</h1>
+{{if .New}}{{template "guide" "edit.guide.new"}}{{else}}{{template "guide" "edit.guide.edit"}}{{end}}
 <form method="post" action="{{if .New}}/new{{else}}{{dochref .ID}}?action=edit{{end}}" class="mb-form mb-editor-form">
   {{if .New}}
+  <fieldset class="mb-choices"><legend>{{t "edit.type"}}</legend>
+    <label class="mb-choice"><input type="radio" name="type" value="1" checked><span class="mb-tile-icon">{{template "i" "t-reference"}}</span><strong>{{t "edit.type.1"}}</strong><span>{{t "edit.type.1.d"}}</span></label>
+    <label class="mb-choice"><input type="radio" name="type" value="2"><span class="mb-tile-icon">{{template "i" "t-forum"}}</span><strong>{{t "edit.type.2"}}</strong><span>{{t "edit.type.2.d"}}</span></label>
+    <label class="mb-choice"><input type="radio" name="type" value="3"><span class="mb-tile-icon">{{template "i" "t-workspace"}}</span><strong>{{t "edit.type.3"}}</strong><span>{{t "edit.type.3.d"}}</span></label>
+    <label class="mb-choice"><input type="radio" name="type" value="4"><span class="mb-tile-icon">{{template "i" "t-category"}}</span><strong>{{t "edit.type.4"}}</strong><span>{{t "edit.type.4.d"}}</span></label>
+  </fieldset>
   <label>문서 ID(제목 경로) <input name="id" value="{{.ID}}" required maxlength="200"></label>
-  <label>형식 <select name="type">
-    <option value="1">참고자료(위키 문서)</option><option value="2">포럼 스레드</option>
-    <option value="3">워크스페이스</option><option value="4">주 분류</option></select></label>
   {{else}}<input type="hidden" name="base" value="{{.BaseRev}}">{{end}}
   <label>제목 <input name="title" value="{{.Meta.Title}}" maxlength="200"></label>
   <label>태그 <small>(쉼표로 구분)</small> <input name="tags" value="{{join .Meta.Tags ", "}}"></label>
@@ -167,14 +171,14 @@
       <textarea name="content" rows="24" data-editor="doc" spellcheck="false">{{.Content}}</textarea></label>
   </div>
   {{if not .New}}<label>편집 요약 <input name="comment" maxlength="200"></label>{{end}}
-  <button type="submit">저장</button>
+  <button type="submit" class="mb-btn-lg">{{template "i" "save"}}저장</button>
 </form>
 {{end}}
 {{end}}
 
 {{define "history"}}
 {{with .Data}}
-<h1>역사: <a href="{{dochref .ID}}">{{.ID}}</a></h1>
+<h1 class="mb-section-title">{{template "i" "history"}}역사: <a href="{{dochref .ID}}">{{.ID}}</a></h1>
 <table>
   <thead><tr><th>판</th><th>작성자</th><th>시각</th><th>요약</th><th><span class="mb-sr">작업</span></th></tr></thead>
   <tbody>{{range $i, $r := .Revs}}<tr><td><a href="{{dochref $.Data.ID}}?rev={{.Rev}}">r{{.Rev}}</a></td><td>{{.Author}}</td><td>{{fmtTime .Time}}</td><td>{{.Comment}}</td>
@@ -186,7 +190,7 @@
 
 {{define "diff"}}
 {{with .Data}}
-<h1>비교: <a href="{{dochref .ID}}">{{.ID}}</a> <small>r{{.From}} → r{{.To}}</small></h1>
+<h1 class="mb-section-title">{{template "i" "diff"}}비교: <a href="{{dochref .ID}}">{{.ID}}</a> <small>r{{.From}} → r{{.To}}</small></h1>
 <p class="mb-muted">r{{.From}} {{.FromRev.Author}} · {{fmtTime .FromRev.Time}} → r{{.To}} {{.ToRev.Author}} · {{fmtTime .ToRev.Time}}{{if .ToRev.Comment}} · “{{.ToRev.Comment}}”{{end}}
   · <span class="mb-add-n">+{{.Added}}</span> <span class="mb-del-n">−{{.Deleted}}</span>{{if .MetaChanged}} · 제목·태그·분류도 바뀌었습니다{{end}}</p>
 <p class="mb-muted">읽을 권한이 없는 단락은 양쪽에서 빼고 비교합니다.</p>
@@ -204,16 +208,54 @@
 
 {{define "list"}}
 {{with .Data}}
-<h1>{{.Heading}}</h1>
+<h1 class="mb-section-title">{{template "i" "t-reference"}}{{.Heading}}</h1>
+{{template "doctable" .}}
+{{if .Missing}}<div class="mb-empty"><img src="/static/img/mana.svg" alt=""><p>{{t "list.missing" .Missing}}</p>{{if $.CanCreate}}<a class="mb-btn" href="/new?id={{.Missing}}">{{template "i" "plus"}}{{t "list.create"}}</a>{{end}}</div>{{end}}
+{{template "pager" .}}
+{{end}}
+{{end}}
+
+{{define "doctable"}}
 {{if .Docs}}
 <div class="mb-scroll">
-<table>
+<table class="mb-doclist">
   <thead><tr><th scope="col">{{t "list.doc"}}</th><th scope="col">{{t "list.type"}}</th><th scope="col">{{t "list.updated"}}</th><th scope="col">{{t "list.editor"}}</th></tr></thead>
-  <tbody>{{range .Docs}}<tr><td><a href="{{dochref .ID}}">{{.ID}}</a>{{if ne .Meta.Title .ID}} <small>{{.Meta.Title}}</small>{{end}}</td><td>{{.Type.Korean}}</td><td>{{fmtTime .Updated}}</td><td>{{.Editor}}</td></tr>{{end}}</tbody>
+  <tbody>{{range .Docs}}<tr><td><a href="{{dochref .ID}}">{{.ID}}</a>{{if ne .Meta.Title .ID}} <small>{{.Meta.Title}}</small>{{end}}</td><td><span class="mb-type">{{template "i" (printf "t-%s" .Type)}}{{.Type.Korean}}</span></td><td>{{fmtTime .Updated}}</td><td>{{.Editor}}</td></tr>{{end}}</tbody>
 </table>
 </div>
-{{else}}<p class="mb-muted">{{t "list.empty"}}</p>{{end}}
-{{if .Missing}}<p>{{t "list.missing" .Missing}}{{if $.CanCreate}} <a href="/new?id={{.Missing}}">{{t "list.create"}}</a>{{end}}</p>{{end}}
+{{else}}<div class="mb-empty"><img src="/static/img/mana.svg" alt=""><p>{{t "list.empty"}}</p></div>{{end}}
+{{end}}
+
+{{define "home"}}
+<section class="mb-hero" aria-labelledby="home-h">
+  <img src="/static/img/mana.svg" alt="" width="88" height="88">
+  <div>
+    <h1 id="home-h">{{t "home.hello" .User}}</h1>
+    <p>{{t "home.intro"}}</p>
+  </div>
+</section>
+
+<ul class="mb-tiles" aria-label="{{t "home.tiles"}}">
+  {{if .CanCreate}}<li><a class="mb-tile" href="/new"><span class="mb-tile-icon">{{template "i" "plus"}}</span><strong>{{t "home.tile.new"}}</strong><span>{{t "home.tile.new.d"}}</span></a></li>{{end}}
+  <li><form class="mb-tile mb-tile-mint mb-tile-form" action="/search" method="get" role="search"><span class="mb-tile-icon">{{template "i" "search"}}</span><label for="home-q"><strong>{{t "home.tile.search"}}</strong></label><span>{{t "home.tile.search.d"}}</span>
+    <span class="mb-tile-field"><input id="home-q" name="q" type="search" required><button type="submit">{{template "i" "arrow"}}<span class="mb-sr">{{t "home.tile.search"}}</span></button></span></form></li>
+  <li><a class="mb-tile" href="/inbox"><span class="mb-tile-icon">{{template "i" "bell"}}</span><strong>{{t "home.tile.inbox"}}{{if .Unread}} <span class="mb-count">{{.Unread}}</span>{{end}}</strong><span>{{t "home.tile.inbox.d"}}</span></a></li>
+  <li><a class="mb-tile mb-tile-grass" href="/me"><span class="mb-tile-icon">{{template "i" "user"}}</span><strong>{{t "home.tile.me"}}</strong><span>{{t "home.tile.me.d"}}</span></a></li>
+  <li><a class="mb-tile mb-tile-mint" href="/w/도움말:문법"><span class="mb-tile-icon">{{template "i" "book"}}</span><strong>{{t "home.tile.help"}}</strong><span>{{t "home.tile.help.d"}}</span></a></li>
+  {{if .CanAdmin}}<li><a class="mb-tile mb-tile-alt" href="/w/system:acl"><span class="mb-tile-icon">{{template "i" "shield"}}</span><strong>{{t "home.tile.admin"}}</strong><span>{{t "home.tile.admin.d"}}</span></a></li>{{end}}
+</ul>
+
+<h2 class="mb-section-title">{{template "i" "spark"}}{{t "home.flow.title"}}</h2>
+<ol class="mb-flow">
+  <li><strong>{{template "i" "search"}}{{t "home.flow.1"}}</strong><span>{{t "home.flow.1.d"}}</span></li>
+  <li><strong>{{template "i" "eye"}}{{t "home.flow.2"}}</strong><span>{{t "home.flow.2.d"}}</span></li>
+  <li><strong>{{template "i" "edit"}}{{t "home.flow.3"}}</strong><span>{{t "home.flow.3.d"}}</span></li>
+  <li><strong>{{template "i" "bell"}}{{t "home.flow.4"}}</strong><span>{{t "home.flow.4.d"}}</span></li>
+</ol>
+
+{{with .Data}}
+<h2 class="mb-section-title">{{template "i" "history"}}{{.Heading}}</h2>
+{{template "doctable" .}}
 {{template "pager" .}}
 {{end}}
 {{end}}
@@ -227,7 +269,7 @@
 {{end}}{{end}}
 
 {{define "search"}}
-<h1>{{t "search.heading" .Query}}</h1>
+<h1 class="mb-section-title">{{template "i" "search"}}{{t "search.heading" .Query}}</h1>
 {{with .Data}}
 <p class="mb-muted">{{t "search.summary" .Total}}{{if .Truncated}} <strong>{{t "search.trunc"}}</strong>{{end}}</p>
 {{if .Hits}}
@@ -237,12 +279,12 @@
     {{if or .Before .After}}<div class="mb-snippet">{{.Before}}<mark>{{.Match}}</mark>{{.After}}</div>{{end}}</li>
   {{end}}
 </ol>
-{{else}}<p>{{t "search.none"}}</p>{{end}}
-{{if .Missing}}<p>{{t "list.missing" .Missing}}{{if $.CanCreate}} <a href="/new?id={{.Missing}}">{{t "list.create"}}</a>{{end}}</p>{{end}}
+{{else}}<div class="mb-empty"><img src="/static/img/mana.svg" alt=""><p>{{t "search.none"}}</p></div>{{end}}
+{{if .Missing}}<p class="mb-flash">{{t "list.missing" .Missing}}{{if $.CanCreate}} <a class="mb-btn" href="/new?id={{.Missing}}">{{template "i" "plus"}}{{t "list.create"}}</a>{{end}}</p>{{end}}
 {{template "pager" .}}
 {{end}}
 {{end}}
 
 {{define "error"}}
-<section class="mb-card"><h1>{{.Title}}</h1><p>{{.Data}}</p><p><a href="/">{{t "common.home"}}</a></p></section>
+<section class="mb-card mb-oops"><img src="/static/img/mana.svg" alt="" width="80" height="80"><h1>{{.Title}}</h1><p>{{.Data}}</p><p class="mb-muted">{{t "err.hint"}}</p><p><a class="mb-btn" href="/">{{template "i" "home"}}{{t "common.home"}}</a></p></section>
 {{end}}
