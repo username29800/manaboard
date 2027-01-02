@@ -47,7 +47,7 @@ func TestGroupMembersMenu(t *testing.T) {
 			t.Fatalf("add list lacks %s: %v", u, got)
 		}
 	}
-	if slices.Contains(got, "pend") || strings.Contains(body, "그룹에서 삭제") {
+	if slices.Contains(got, "pend") || strings.Contains(body, `value="remove"`) {
 		t.Fatalf("add list: %v", got)
 	}
 	// 한꺼번에 추가

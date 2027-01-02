@@ -429,6 +429,7 @@ type adminView struct {
 	Tags        section[map[string][]doc.TagRequest]
 	Audit       section[[]audit.Entry]
 	Admins      []string
+	ManualDoc   string // 안내 단락이 가리키는 관리자 매뉴얼 문서
 	AuditActor  string
 	AuditAction string
 	SignupMode  string
@@ -470,7 +471,7 @@ func (s *Server) adminView(rc reqCtx, q url.Values) *adminView {
 	sec := func(id string) (bool, bool) {
 		return s.a.Permits(who, app.Sec(id), acl.Read), s.a.Permits(who, app.Sec(id), acl.Write)
 	}
-	v := &adminView{Admins: s.a.Policy.Admins(), AuditActor: q.Get("actor"), AuditAction: q.Get("action"),
+	v := &adminView{Admins: s.a.Policy.Admins(), ManualDoc: app.AdminManualDoc, AuditActor: q.Get("actor"), AuditAction: q.Get("action"),
 		SignupMode: s.a.Cfg.SignupMode, OpenInvites: s.a.Accounts.OpenInvites(),
 		UserQ: strings.TrimSpace(q.Get("uq")), DocF: parseDocFilter(q), GrantF: parseGrantFilter(q)}
 	if v.Pending.Visible, v.Pending.Writable = sec(app.SecNewAccounts); v.Pending.Visible {

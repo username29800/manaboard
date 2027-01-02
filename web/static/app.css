@@ -218,6 +218,22 @@ section > h2 .mb-i, .mb-panel > h2 .mb-i { color: var(--alt); }
 .mb-guide-title { display: block; margin: 0 0 .2rem; font-size: 1.02rem; }
 .mb-guide p { margin: 0; }
 .mb-guide .mb-btn { margin-top: .6rem; }
+/* 관리 화면 맨 위의 접이식 안내(관리자 매뉴얼 요약) */
+.mb-admin-guide { display: block; padding: 0; }
+.mb-admin-guide > summary { display: flex; gap: .9rem; align-items: center; padding: .9rem 1.1rem; cursor: pointer; list-style: none; }
+.mb-admin-guide > summary::-webkit-details-marker { display: none; }
+.mb-admin-guide > summary > span:not(.mb-guide-orb) { flex: 1; }
+.mb-admin-guide > summary small { display: block; }
+.mb-admin-guide > summary::after { content: ""; flex: none; width: 0; height: 0; border-left: .4rem solid transparent; border-right: .4rem solid transparent; border-top: .55rem solid currentColor; transition: transform .15s; }
+.mb-admin-guide[open] > summary::after { transform: rotate(180deg); }
+.mb-admin-guide > summary:focus-visible { outline: 2px solid var(--mana); outline-offset: -2px; border-radius: var(--r); }
+.mb-admin-guide-body { padding: 0 1.1rem 1rem; border-top: 1px solid color-mix(in srgb, var(--mint-d) 60%, var(--line)); }
+.mb-admin-guide-body dl { margin: .6rem 0 0; }
+.mb-admin-guide-body dt { font-weight: 700; margin-top: .7rem; }
+.mb-admin-guide-body dd { margin: .2rem 0 0 0; }
+.mb-admin-guide-body dd p { margin: 0 0 .3rem; }
+.mb-admin-guide-body .mb-compact-list { margin: 0; }
+@media (prefers-reduced-motion: reduce) { .mb-admin-guide > summary::after { transition: none; } }
 /* 아래 입력 칸을 가리키는 곡선 화살표(배경 오브젝트) */
 .mb-point { margin-bottom: 2.6rem; }
 .mb-point::after {

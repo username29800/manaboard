@@ -1,9 +1,26 @@
 {{define "aclpage"}}
 {{with .Admin}}
 <h1 class="mb-section-title">{{template "i" "shield"}}ACL 시스템 데이터</h1>
-{{template "guide" "admin.guide"}}
-<p class="mb-muted">이 문서 자체가 권한·문서·사용자 관리 화면이자 데이터입니다. 각 단락은 독립적으로 권한이 부여되며, 단락을 읽을 권한이 없으면 보이지 않습니다.
-권한 비트: <code>r</code> 읽기, <code>w</code> 쓰기, <code>x</code> 참조. 누구도 자신이 가진 것보다 큰 권한을 줄 수 없습니다.</p>
+<details class="mb-guide mb-admin-guide" id="h-guide">
+  <summary><span class="mb-guide-orb">{{template "i" "bulb"}}</span><span><strong class="mb-guide-title">{{t "aguide.title"}}</strong><small class="mb-muted">{{t "aguide.sub"}}</small></span></summary>
+  <div class="mb-admin-guide-body">
+    <p>{{t "aguide.lead"}}</p>
+    <dl>
+      <dt>{{t "aguide.sec.general"}}</dt><dd>{{t "aguide.bits"}}</dd>
+      {{if .Pending.Visible}}<dt><a href="#h-new-accounts">{{t "aguide.sec.accounts"}}</a></dt><dd>{{t "aguide.accounts"}}</dd>{{end}}
+      {{if .Users.Visible}}<dt><a href="#h-users">{{t "aguide.sec.users"}}</a></dt><dd>{{t "aguide.users"}}</dd>{{end}}
+      {{if .Documents.Visible}}<dt><a href="#h-documents">{{t "aguide.sec.docs"}}</a></dt><dd>{{t "aguide.docs"}}</dd>{{end}}
+      {{if .Grants.Visible}}<dt><a href="#h-grants">{{t "perm.title"}}</a></dt><dd><p>{{t "perm.intro"}}</p>
+        <ul class="mb-compact-list"><li>{{t "perm.help.subject"}}</li><li>{{t "perm.help.object"}}</li><li>{{t "perm.help.eval"}}</li><li>{{t "perm.targets.help"}}</li></ul></dd>{{end}}
+      {{if .Structure.Visible}}<dt><a href="#h-structure">{{t "struct.title"}}</a></dt><dd><p>{{t "struct.intro"}}</p>
+        <ul class="mb-compact-list"><li>{{t "struct.users.help"}}</li><li>{{t "struct.preset.help"}}</li><li>{{t "aguide.members"}}</li></ul></dd>{{end}}
+      {{if .Tags.Visible}}<dt><a href="#h-tag-requests">{{t "aguide.sec.tags"}}</a></dt><dd>{{t "aguide.tags"}}</dd>{{end}}
+      {{if .Audit.Visible}}<dt><a href="#h-audit">{{t "aguide.sec.audit"}}</a></dt><dd>{{t "aguide.audit"}}</dd>{{end}}
+      <dt>{{t "aguide.sec.ops"}}</dt><dd>{{t "aguide.ops"}}</dd>
+    </dl>
+    <p><a class="mb-btn" href="{{dochref .ManualDoc}}">{{template "i" "t-reference"}}{{t "aguide.manual"}}</a></p>
+  </div>
+</details>
 
 {{if .Pending.Visible}}
 <section class="mb-panel" id="h-new-accounts" aria-labelledby="s1">
@@ -104,12 +121,6 @@
 {{if .Grants.Visible}}
 <section class="mb-panel" id="h-grants" aria-labelledby="s4">
   <h2 id="s4">{{template "i" "t-acl"}}{{t "perm.title"}}</h2>
-  <p class="mb-muted">{{t "perm.intro"}}</p>
-  <ul class="mb-muted mb-compact-list">
-    <li>{{t "perm.help.subject"}}</li>
-    <li>{{t "perm.help.object"}}</li>
-    <li>{{t "perm.help.eval"}}</li>
-  </ul>
   {{if .Grants.Writable}}
   <form method="post" action="/admin/grant" class="mb-form">
     <div class="mb-row">
@@ -126,7 +137,6 @@
       </fieldset>
     </div>
     <label>{{t "perm.targets"}} <textarea name="obj" rows="3" required placeholder="{{t "perm.targets.ph"}}"></textarea></label>
-    <small class="mb-muted">{{t "perm.targets.help"}}</small>
     <div class="mb-row">
       <button type="submit" name="op" value="set">{{t "perm.set"}}</button>
       <button type="submit" name="op" value="clear" class="mb-danger">{{t "perm.clear"}}</button>
@@ -176,7 +186,6 @@
 {{if .Structure.Visible}}{{with .Structure.Items}}
 <section class="mb-panel" id="h-structure" aria-labelledby="s7">
   <h2 id="s7">{{template "i" "user"}}{{t "struct.title"}}</h2>
-  <p class="mb-muted">{{t "struct.intro"}}</p>
 
   <h3>{{t "struct.users"}}</h3>
   <div class="mb-scroll"><table>
@@ -192,7 +201,6 @@
     <label>{{t "struct.presets"}} <input name="presets" maxlength="2000" placeholder="readers"></label>
     <button type="submit">{{t "struct.save"}}</button>
   </form>
-  <small class="mb-muted">{{t "struct.users.help"}}</small>
   {{end}}
 
   <h3>{{t "struct.ugroup"}}</h3>
@@ -359,7 +367,6 @@
       </fieldset>
     </div>
     <label>{{t "struct.docs"}} <textarea name="docs" rows="2" placeholder="{{t "struct.docs.ph"}}"></textarea></label>
-    <small class="mb-muted">{{t "struct.preset.help"}}</small>
     <button type="submit" name="op" value="put">{{t "struct.save"}}</button>
   </form>
   {{end}}
@@ -383,7 +390,7 @@
 
 {{if .Audit.Visible}}
 <section class="mb-panel" id="h-audit" aria-labelledby="s6">
-  <h2 id="s6">{{template "i" "history"}}감사 기록 <small>(최근 3개월, 최대 200건 · 조회도 기록됨)</small></h2>
+  <h2 id="s6">{{template "i" "history"}}감사 기록</h2>
   <form method="get" action="/w/system:acl" class="mb-form mb-row">
     <label>사용자 <input name="actor" value="{{.AuditActor}}"></label>
     <label>동작 <input name="action" value="{{.AuditAction}}" placeholder="login, doc.read …"></label>
