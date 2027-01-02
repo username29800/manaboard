@@ -96,6 +96,7 @@ manaboard -data /srv/manaboard -passphrase-file /run/creds/mb.pass \
 - `-origin` 은 사용자가 브라우저 주소창에 치는 주소와 정확히 같아야 합니다. 키 파일 서명과 보안 키 인증이 이 주소에 묶입니다.
 - `add-account` 는 계정만 만들고 권한은 주지 않습니다. 관리 권한은 서버를 `-admin alice` 로 띄워야 생깁니다.
 - `alice.mbkey` 는 alice 에게 안전하게 건네고, 사용한 비밀번호 파일들은 지우세요. 두 번째 관리자부터는 보통의 가입 신청 → 승인으로 만들면 됩니다.
+- 이 과정을 묻고 답하며 한 번에 하려면 설치 마법사 `manasetup` 을 실행합니다. 키링·개발용 인증서·첫 관리자 키 파일과 계정·설정 파일을 만들고, 원하면 서버를 잠시 띄워 manacli 로 관리자 로그인한 뒤 웹 가입 신청을 받아 **보조 관리자**(모든 권한인 `-admin` 이 아니라 가입 승인 담당·운영 관리자·전체 위임 중 고른 권한만 가진 관리자)를 승인하고 권한을 줍니다. 비밀 값은 무작위로 만들어 산출물 폴더의 파일(권한 0600)에만 저장합니다.
 - 첫 기동 때 기본 정책(문서끼리 서로 읽기·참조 가능, 사용자 권한은 없음)과 [[도움말:문법]], 이 가이드 문서들, [[분류:가이드]]가 만들어집니다. 이미 있는 문서는 내용이 바뀌었어도 건드리지 않습니다.
 
 ### 서버 옵션 전체 {#install-flags}
@@ -192,6 +193,7 @@ manaboard -data /srv/manaboard -passphrase-file /run/creds/mb.pass \
 - 키 파일은 잠금 파일 방식(`manactl keygen -pair` 또는 마이페이지의 잠금 파일 만들기)이 편합니다. 키 파일·잠금 파일·세션 파일은 에이전트가 고칠 수 있는 작업 폴더 밖에 둡니다.
 - 에이전트의 세션은 사용자의 "내 로그인 기기"에 `manacli(명령행)` 으로 보입니다. 작업 기록은 감사 기록의 `doc.read`(`text`·`source`), `doc.create`, `doc.edit`, `doc.post`, `board.post` 로 확인합니다.
 - 보안 키(2차 인증)를 등록한 계정은 명령행으로 로그인할 수 없습니다.
+- 관리 단락 권한이 있으면 `manacli pending`(승인 대기), `approve`·`reject`(가입), `suspend`·`reinstate`(정지·복구), `invite`(초대 코드), `grants`·`grant`(권한 목록·부여)도 씁니다. 예: `manacli grant user:bob system:acl#new-accounts rwx`, 지우기는 권한 자리에 `-`. 계정 삭제는 화면에서만 됩니다.
 
 ### 사용량 한도 {#accounts-quota}
 

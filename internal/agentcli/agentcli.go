@@ -88,6 +88,14 @@ const Usage = `manacli — manaboard 문서 명령행 도구(에이전트용)
   manacli post ID -file F [-reply N | -edit N | -subthread 이름] [-sub S]   포럼·워크스페이스에 글쓰기
   manacli write 게시판 -type 1|2|3 -title T [-tags a,b] -file F           게시판에 새 글
 
+관리(관리 화면 단락 권한이 있을 때만):
+  manacli pending                                    승인 대기 가입 신청
+  manacli approve ID | reject ID                     가입 승인·거절
+  manacli suspend ID | reinstate ID                  계정 정지·복구(삭제는 화면에서만)
+  manacli invite                                     초대 코드 발급(한 번만 보인다)
+  manacli grants [-obj 문서ID|접두어*|문서#단락] [-who user:ID|doc:문서|user:]
+  manacli grant 주체 객체 권한                       예: grant user:bob system:acl#new-accounts rwx  (권한 '-' = 지우기)
+
 공통: -session F (기본: 환경 변수 MANACLI_SESSION_FILE, 없으면 사용자 설정 폴더의 manaboard/cli-session.json)
 `
 
@@ -213,6 +221,37 @@ func (c *cmd) run(args []string) error {
 		return c.post(args)
 	case "write":
 		return c.write(args)
+	case "pending", "invite":
+		c.flags()
+		if _, err := c.parse(args, 0); err != nil {
+			return err
+		}
+		if c.name == "invite" {
+			return c.postJSON("/api/v1/admin/invite", nil, map[string]any{})
+		}
+		return c.getJSON("/api/v1/admin/pending", nil)
+	case "approve", "reject", "suspend", "reinstate":
+		c.flags()
+		pos, err := c.parse(args, 1)
+		if err != nil {
+			return err
+		}
+		return c.postJSON("/api/v1/admin/account", nil, map[string]any{"op": c.name, "id": pos[0]})
+	case "grants":
+		fs := c.flags()
+		obj := fs.String("obj", "", "객체(문서ID, 접두어*, 문서#단락)")
+		who := fs.String("who", "", "주체(user:아이디, doc:문서, user:)")
+		if _, err := c.parse(args, 0); err != nil {
+			return err
+		}
+		return c.getJSON("/api/v1/admin/grants", url.Values{"gobj": {*obj}, "gwho": {*who}})
+	case "grant":
+		c.flags()
+		pos, err := c.parse(args, 3)
+		if err != nil {
+			return err
+		}
+		return c.postJSON("/api/v1/admin/grant", nil, map[string]any{"who": pos[0], "obj": pos[1], "perm": pos[2]})
 	}
 	return usagef("알 수 없는 명령 %q", c.name)
 }

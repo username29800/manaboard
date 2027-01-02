@@ -192,6 +192,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /search", s.read(s.search))
 	mux.HandleFunc("GET /boards", s.read(s.boardsPage))
 	s.routeAPI(mux)
+	s.routeAdminAPI(mux)
 	mux.HandleFunc("GET /categories", s.read(s.categoriesPage))
 	mux.HandleFunc("GET /new", s.full(s.newPage))
 	mux.HandleFunc("POST /new", s.full(s.create))

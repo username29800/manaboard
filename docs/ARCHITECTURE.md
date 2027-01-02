@@ -7,7 +7,9 @@ cmd/
   manaboard/   위키 서버 (HTTPS, PQ 하이브리드 TLS 전용)
   manactl/     관리 CLI: init · devcert · keygen · verify · repair · snapshot · rotate · drop-epoch · audit-prune ·
                backup · verify-backup · restore · gc-blobs · migrate
-  manacli/     문서 명령행 도구(에이전트용): login · read · list · search · boards · board · create · edit · post · write
+  manacli/     문서 명령행 도구(에이전트용): login · read · list · search · boards · board · create · edit · post · write ·
+               관리(pending · approve · reject · suspend · reinstate · invite · grants · grant)
+  manasetup/   대화형 설치 마법사: manactl·manaboard·manacli 를 차례로 실행해 새 서버를 부트스트래핑
   manakey/     브라우저용 키 모듈 (GOOS=js GOARCH=wasm): 키 생성·서명·체크포인트 검증
   devtool/     개발 작업 실행기 (scripts/dev.ps1, dev.sh 가 감싼다)
 internal/
@@ -22,6 +24,7 @@ internal/
   audit             월별 감사 로그 (가명 처리 IP)
   event             이벤트 종류, 재생, 저널(커밋·스냅샷)
   agentcli          manacli 본체(키 파일 로그인·챌린지 확인·세션 파일·문서 JSON API 호출)
+  setup             manasetup 본체(질문·도구 실행·보조 관리자 역할)
   auth              계정 · 키 파일 챌린지 · WebAuthn 자격 증명 · 세션 · 속도 제한
   webauthn          WebAuthn 등록·인증 검증 (자체 CBOR 디코더)
   acl               권한 모델 (와일드카드, 단락, 문서 주체)
@@ -215,6 +218,37 @@ Enrollment ── /me 의 "읽기 전용으로 임시 로그인"(-temp-login, �
 - **로그인**은 로그인 화면과 같은 `/api/auth/challenge` → `/api/auth/verify` 다. manacli 는 키 파일을 패스프레이즈(파일·환경 변수·표준 입력) 또는 잠금 파일로 열고, 서명하기 전에 챌린지 메시지를 `auth.ParseChallengeMessage` 로 풀어 서버 ID(키 파일의 것)·출처(접속한 주소)·사용자·키 ID·만료(5분 이내)를 확인한다. 보안 키 2차 인증이 필요한 계정은 명령행으로 로그인할 수 없다(세션을 바로 끝낸다).
 - 받은 세션 토큰은 세션 파일(기본 사용자 설정 폴더의 `manaboard/cli-session.json`, 권한 0600)에 둔다. 접속은 TLS 1.3 + 양자 내성 키 교환만(서버와 같다), 리다이렉트는 따라가지 않으며, http 는 루프백 개발 서버에만 허용한다. 서버 인증서를 시스템이 모르면 `-ca` 로 CA 파일을 준다. `logout` 은 서버 세션을 끝내고 파일을 지운다.
 - User-Agent 가 `manacli/` 로 시작하므로 "내 로그인 기기"에 `manacli(명령행)` 으로 보인다.
+
+관리 API(`internal/server/api_admin.go`, 모두 Full 세션). 관리 화면과 같은 app 함수를 부르므로 권한은 ACL 시스템 문서의 단락 권한으로 정해진다.
+
+| 경로 | 내용 |
+|---|---|
+| `GET /api/v1/admin/pending` | 승인 대기 가입 신청(`PendingAccounts`, 신규 계정 단락 R) |
+| `POST /api/v1/admin/account` | `{"op","id"}` — approve·reject(신규 계정 단락 W), suspend·reinstate(사용자 단락 W + 대상 사용자 W). **delete 는 받지 않는다**(되돌릴 수 없는 파기는 화면의 확인을 거친다) |
+| `POST /api/v1/admin/invite` | 초대 코드 발급(`IssueInvite`) |
+| `GET /api/v1/admin/grants` | 권한 목록. 관리 화면 필터와 같은 조건(`gq gobj gwho gscope gr gw gx`) |
+| `POST /api/v1/admin/grant` | `{"who","obj","perm"}` — `Grant`. perm 은 r·w·x 조합, 빈 값이나 `-` 는 지우기 |
+
+### 설치 마법사 manasetup
+
+새 서버를 부트스트래핑하는 대화형 래퍼다(`cmd/manasetup`, `internal/setup`). 실행 파일은 `-bin` 폴더, manasetup 과 같은 폴더, PATH 순으로 찾고, 질문은 표준 입력에서 한 줄씩 읽는다(파이프로 답을 넣어 자동화할 수 있다, 답 한 줄 4KiB 상한).
+
+1. 설치 종류: 운영 / 개발(HTTPS + `manactl devcert` 또는 루프백 HTTP `-dev-http`)
+2. 데이터 폴더와 **산출물 폴더**(키 파일·비밀 값·설정 파일, 데이터 폴더 안은 거절 — 자동 백업에 들어가지 않게)
+3. 키링: 패스프레이즈를 무작위로 만들거나 입력받아 `keyring.passphrase`(0600)에 쓰고 `manactl init`
+4. 수신 주소·origin 검증, TLS(개발용 인증서 생성 또는 운영 인증서 경로), 가입 방식, 임시 로그인, 백업·체크포인트(데이터 밖)·모니터링(루프백) 주소
+5. 첫 관리자: `manactl keygen`(잠금 파일 또는 패스프레이즈), 백업 비밀번호(정책 검사) 생성, `manactl add-account`. 추가 `-admin` ID
+6. `manaboard.conf` 작성(비밀 값 없음) → 7. `manactl verify`
+8. (선택) 서버를 띄우고 수신 로그를 기다린 뒤 `manacli login`(키 파일 서명, 개발 인증서면 `-ca`)·`whoami`. 보조 관리자: invite 모드면 초대 코드 발급, 웹 가입 신청을 `pending` 으로 확인, `approve`, 역할(`setup.Roles`)의 권한을 `grant`. 끝나면 `logout` 하고 서버를 정상 종료(유닉스 SIGTERM, Windows 는 새 프로세스 그룹 + Ctrl+Break, 15초 뒤 강제 종료)
+9. 만든 파일과 다음 할 일(봉인·오프라인 보관·키 파일 전달·서비스 등록) 요약
+
+이미 있는 키링·키 파일·계정·인증서는 건너뛰므로 중간에 멈춘 뒤 다시 실행해 이어 갈 수 있다. 보조 관리자 역할은 `system:acl` 에 rwx(단락 쓰기에 문서 W 가 필요)를 주고 맡기지 않는 단락을 `x`(숨김)나 `rx`(읽기만)로 명시해 낮춘다. 단락 부여가 없으면 문서 권한을 그대로 따르기 때문이다.
+
+| 역할 | 주는 권한 |
+|---|---|
+| 가입 승인 담당 | `system:acl` rwx, `#new-accounts` rwx, `#users` rx, 나머지 단락 x |
+| 운영 관리자(권한 부여 제외) | + `#users`·`user:*`·`#documents`·`#tag-requests` rwx, `#audit` rx, `#grants` rx, `system:create` rwx |
+| 전체 위임 | 모든 단락 rwx, `user:*` rwx, `system:create`·`system:create-board` rwx |
 
 ### 화면 테마 "마나"
 

@@ -18,6 +18,10 @@ coverage.*
 *.pem
 *.key
 *.passphrase
+*.mbunlock
+cli-session.json
+# manasetup 산출물 폴더(키 파일·비밀 값·설정)
+/manaboard-setup/
 
 # 편집기
 .idea/

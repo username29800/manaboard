@@ -49,6 +49,10 @@ Windows에서는 `scripts/dev.ps1`, Linux와 macOS에서는 `scripts/dev.sh`를 
 
 문서 명령행 도구는 `manacli`다(에이전트용 인터페이스): 로그인 화면과 같은 키 파일 방식으로 `login` 한 뒤 `read`·`list`·`search`·`boards`·`board`·`create`·`edit`·`post`·`write` 를 쓴다. 출력은 JSON 이다. 사용법은 `manacli help`, 구조와 보안은 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)의 "문서 JSON API와 manacli" 절을 본다.
 
+관리 권한이 있으면 `manacli pending`·`approve`·`invite`·`grants`·`grant` 로 가입 승인·초대·권한 부여도 할 수 있다.
+
+새 서버는 대화형 설치 마법사 `manasetup` 으로 부트스트래핑할 수 있다: 키링·개발용 인증서·첫 관리자 키 파일과 계정·설정 파일을 만들고, 서버를 잠시 띄워 manacli 로 관리자 로그인한 뒤 웹 가입 신청을 받아 보조 관리자를 승인하고 권한을 위임한다.
+
 처음 운영 환경에 설치하는 순서는 [BOOTSTRAP.md](BOOTSTRAP.md)를 본다. 운영 배포는 [deploy/](deploy/)의 설정 예시(`manaboard.conf.example`), systemd 유닛, Windows 작업 등록 스크립트, Containerfile을 본다. 서버 플래그는 `manaboard -h`, 설정 파일은 `-config`로 준다.
 
 규모 측정: `MANABOARD_LOAD=2000 go test -run LoadProfile -v ./internal/app` (결과는 ARCHITECTURE.md).
