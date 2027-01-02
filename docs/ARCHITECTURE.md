@@ -5,7 +5,7 @@
 ```
 cmd/
   manaboard/   위키 서버 (HTTPS, PQ 하이브리드 TLS 전용)
-  manactl/     관리 CLI: init · devcert · keygen · verify · repair · snapshot · rotate · drop-epoch · audit-prune ·
+  manactl/     관리 CLI: init · devcert · keygen · add-account · launch-script · verify · repair · snapshot · rotate · drop-epoch · audit-prune ·
                backup · verify-backup · restore · gc-blobs · migrate
   manacli/     문서 명령행 도구(에이전트용): login · read · list · search · boards · board · create · edit · post · write ·
                관리(pending · approve · reject · suspend · reinstate · invite · grants · grant)
@@ -239,7 +239,7 @@ Enrollment ── /me 의 "읽기 전용으로 임시 로그인"(-temp-login, �
 4. 수신 주소·origin 검증, TLS(개발용 인증서 생성 또는 운영 인증서 경로), 가입 방식, 임시 로그인, 백업·체크포인트(데이터 밖)·모니터링(루프백) 주소
 5. 첫 관리자: `manactl keygen`(잠금 파일 또는 패스프레이즈), 백업 비밀번호(정책 검사) 생성, `manactl add-account`. 추가 `-admin` ID
 6. `manaboard.conf` 작성(비밀 값 없음)
-6½. 실행 스크립트: `start-manaboard.sh`(0700, 유닉스) 또는 `start-manaboard.ps1`(Windows). manaboard 실행 파일·설정 파일·패스프레이즈 파일의 절대 경로를 넣고(비밀 값은 넣지 않음, `MANABOARD_PASSPHRASE_FILE` 로 바꿀 수 있음), 파일이 없으면 띄우지 않으며, 추가 인자는 manaboard 에 넘긴다. 운영 Linux 면 이 인스턴스의 경로(실행 파일, 설정 파일 위치, `systemd-creds` 로 봉인한 패스프레이즈, 서비스 계정, 데이터·백업·체크포인트 쓰기 허용)로 채운 `manaboard.service` 와 그 머리말의 설치 명령도 만든다. 격리 설정은 `deploy/systemd/manaboard.service` 와 같다(`TestSystemdUnitMatchesDeploy`)
+6½. 실행 스크립트(`setup.LaunchScript`, `manactl launch-script` 와 같은 생성기): `start-manaboard.sh`(0700, 유닉스) 또는 `start-manaboard.ps1`(Windows). manaboard 실행 파일·설정 파일·패스프레이즈 파일의 절대 경로를 넣고(비밀 값은 넣지 않음, `MANABOARD_PASSPHRASE_FILE` 로 바꿀 수 있음), 파일이 없으면 띄우지 않으며, 추가 인자는 manaboard 에 넘긴다. 운영 Linux 면 이 인스턴스의 경로(실행 파일, 설정 파일 위치, `systemd-creds` 로 봉인한 패스프레이즈, 서비스 계정, 데이터·백업·체크포인트 쓰기 허용)로 채운 `manaboard.service` 와 그 머리말의 설치 명령도 만든다. 격리 설정은 `deploy/systemd/manaboard.service` 와 같다(`TestSystemdUnitMatchesDeploy`)
 7. `manactl verify`
 8. (선택) 서버를 띄우고 수신 로그를 기다린 뒤 `manacli login`(키 파일 서명, 개발 인증서면 `-ca`)·`whoami`. 보조 관리자: invite 모드면 초대 코드 발급, 웹 가입 신청을 `pending` 으로 확인, `approve`, 역할(`setup.Roles`)의 권한을 `grant`. 끝나면 `logout` 하고 서버를 정상 종료(유닉스 SIGTERM, Windows 는 새 프로세스 그룹 + Ctrl+Break, 15초 뒤 강제 종료)
 9. 만든 파일과 다음 할 일(봉인·오프라인 보관·키 파일 전달·서비스 등록) 요약

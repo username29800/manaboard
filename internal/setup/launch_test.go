@@ -24,7 +24,7 @@ func TestShScript(t *testing.T) {
 	must(t, os.WriteFile(conf, nil, 0o600))
 	must(t, os.WriteFile(pass, nil, 0o600))
 	script := filepath.Join(dir, "start-manaboard.sh")
-	must(t, os.WriteFile(script, []byte(shScript(filepath.ToSlash(exe), filepath.ToSlash(conf), filepath.ToSlash(pass))), 0o700))
+	must(t, os.WriteFile(script, []byte(shScript(LaunchSpec{Exe: filepath.ToSlash(exe), Config: filepath.ToSlash(conf), Passphrase: filepath.ToSlash(pass)})), 0o700))
 
 	out, err := exec.Command(sh, script, "-dev").CombinedOutput()
 	if err != nil {
@@ -39,6 +39,38 @@ func TestShScript(t *testing.T) {
 	cmd.Env = append(os.Environ(), "MANABOARD_PASSPHRASE_FILE="+filepath.ToSlash(filepath.Join(dir, "nope")))
 	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "missing") {
 		t.Fatalf("missing passphrase file accepted: %s", out)
+	}
+}
+
+// TestShScriptDataOnly 는 manactl launch-script 형태(-data 만, 기본 패스프레이즈 없음)를 돌려 본다.
+func TestShScriptDataOnly(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "manaboard")
+	must(t, os.WriteFile(exe, []byte("#!/bin/sh\nfor a in \"$@\"; do echo \"[$a]\"; done\n"), 0o700))
+	data, pass := filepath.ToSlash(filepath.Join(dir, "data")), filepath.Join(dir, "k.passphrase")
+	must(t, os.MkdirAll(data, 0o700))
+	must(t, os.WriteFile(pass, nil, 0o600))
+	script := filepath.Join(dir, "start-manaboard.sh")
+	must(t, os.WriteFile(script, []byte(shScript(LaunchSpec{Exe: filepath.ToSlash(exe), Data: data})), 0o700))
+	run := func(env ...string) string {
+		cmd := exec.Command(sh, script)
+		cmd.Env = append(os.Environ(), env...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return strings.ReplaceAll(string(out), "\r", "")
+	}
+	if got := run("MANABOARD_PASSPHRASE_FILE="); got != "[-data]\n["+data+"]\n" {
+		t.Fatalf("no passphrase: %q", got)
+	}
+	p := filepath.ToSlash(pass)
+	if got := run("MANABOARD_PASSPHRASE_FILE=" + p); got != "[-data]\n["+data+"]\n[-passphrase-file]\n["+p+"]\n" {
+		t.Fatalf("env passphrase: %q", got)
 	}
 }
 
@@ -61,7 +93,7 @@ func TestPs1Script(t *testing.T) {
 	must(t, os.WriteFile(conf, nil, 0o600))
 	must(t, os.WriteFile(pass, nil, 0o600))
 	script := filepath.Join(dir, "start-manaboard.ps1")
-	must(t, os.WriteFile(script, []byte(ps1Script(exe, conf, pass)), 0o600))
+	must(t, os.WriteFile(script, []byte(ps1Script(LaunchSpec{Exe: exe, Config: conf, Passphrase: pass})), 0o600))
 
 	out, err := exec.Command(ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-dev").CombinedOutput()
 	if err != nil {

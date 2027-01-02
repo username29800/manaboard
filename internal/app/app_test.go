@@ -143,6 +143,10 @@ func TestBackupVerifyRestore(t *testing.T) {
 	rdir := filepath.Join(root, "restored")
 	os.MkdirAll(rdir, 0o700)
 	copyFileT(t, filepath.Join(root, "data", "keyring.mbk"), filepath.Join(rdir, "keyring.mbk"))
+	// 데이터 폴더의 실행 스크립트(manactl launch-script)는 복원을 막지 않는다.
+	for _, n := range LaunchScriptNames {
+		os.WriteFile(filepath.Join(rdir, n), []byte("#!/bin/sh\n"), 0o700)
+	}
 	kr, err := keyring.Open(filepath.Join(rdir, "keyring.mbk"), []byte(testPass))
 	if err != nil {
 		t.Fatal(err)

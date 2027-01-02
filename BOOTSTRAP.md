@@ -98,6 +98,15 @@ manactl add-account -data /var/lib/manaboard -passphrase-file <키링 패스프�
 
 ## 5. 서비스 등록과 기동
 
+직접 띄우거나 시험할 때는 데이터 폴더에 실행 스크립트를 만들어 둘 수 있다(비밀 값 없음, 패스프레이즈 파일은 데이터 폴더 밖).
+
+```
+manactl launch-script -data /var/lib/manaboard -config /etc/manaboard/manaboard.conf -passphrase-file <패스프레이즈 파일>
+/var/lib/manaboard/start-manaboard.sh
+```
+
+운영에서는 아래처럼 서비스로 등록한다.
+
 ```
 cp deploy/systemd/manaboard.service /etc/systemd/system/
 systemctl daemon-reload && systemctl enable --now manaboard

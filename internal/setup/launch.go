@@ -8,12 +8,13 @@ import (
 	"regexp"
 	"strings"
 
+	"manaboard/internal/app"
 	"manaboard/internal/fsutil"
 )
 
 // 실행 스크립트 단계: 마법사가 만든 인스턴스(설정 파일·키링 패스프레이즈 파일·manaboard 실행 파일)를
 // 띄우는 스크립트를 산출물 폴더에 만든다.
-//   - 유닉스: start-manaboard.sh(0700), Windows: start-manaboard.ps1
+//   - 유닉스: start-manaboard.sh(0700), Windows: start-manaboard.ps1 (LaunchScript, manactl launch-script 와 같다)
 //   - 운영 Linux: 이 인스턴스의 경로로 채운 systemd 유닛(manaboard.service)도 만든다. 패스프레이즈는
 //     systemd-creds 로 봉인한 자격 증명으로 받고, 쓰기 허용 경로는 데이터·백업·체크포인트 폴더만 둔다.
 // 스크립트에는 비밀 값을 넣지 않는다. 패스프레이즈 파일 경로만 넣고, MANABOARD_PASSPHRASE_FILE 로 바꿀 수 있다.
@@ -65,10 +66,7 @@ func (w *Wizard) stepLaunch() error {
 		return err
 	}
 	exe := w.manaboardPath()
-	name, text, mode := "start-manaboard.sh", shScript(exe, st.conf, st.kpFile), os.FileMode(0o700)
-	if w.GOOS == "windows" {
-		name, text, mode = "start-manaboard.ps1", ps1Script(exe, st.conf, st.kpFile), 0o600
-	}
+	name, text, mode := LaunchScript(w.GOOS, LaunchSpec{Exe: exe, Config: st.conf, Passphrase: st.kpFile})
 	path := filepath.Join(st.out, name)
 	if wrote, err := w.writeGenerated(path, text, mode); err != nil {
 		return err
@@ -137,44 +135,105 @@ func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) 
 // psQuote 는 PowerShell 작은따옴표 문자열.
 func psQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 
-func shScript(exe, conf, pass string) string {
-	return `#!/bin/sh
-# manaboard 실행 스크립트 — manasetup 이 만들었다.
-# 키링 패스프레이즈 파일은 MANABOARD_PASSPHRASE_FILE 로 바꿀 수 있다. 추가 인자는 manaboard 에 그대로 넘긴다.
-# 운영에서는 이 스크립트 대신 서비스 관리자(systemd 등)로 띄우고, 평문 패스프레이즈 파일을 디스크에 두지 않는다.
+// LaunchSpec 은 실행 스크립트가 띄울 인스턴스. 빈 칸은 manaboard 에 넘기지 않는다.
+type LaunchSpec struct {
+	Exe        string // manaboard 실행 파일(절대 경로)
+	Data       string // -data (설정 파일의 data 보다 우선)
+	Config     string // -config
+	Passphrase string // 기본 키링 패스프레이즈 파일. 비우면 MANABOARD_PASSPHRASE_FILE, 그것도 없으면 manaboard 가 표준 입력에서 묻는다
+}
+
+func (s LaunchSpec) fixed() [][2]string {
+	var out [][2]string
+	if s.Data != "" {
+		out = append(out, [2]string{"-data", s.Data})
+	}
+	if s.Config != "" {
+		out = append(out, [2]string{"-config", s.Config})
+	}
+	return out
+}
+
+// LaunchScript 는 goos 에 맞는 실행 스크립트의 파일 이름, 내용, 권한을 돌려준다(windows 는 PowerShell, 그 밖은 sh).
+func LaunchScript(goos string, s LaunchSpec) (name, text string, mode os.FileMode) {
+	if goos == "windows" {
+		return app.LaunchScriptNames[1], ps1Script(s), 0o600
+	}
+	return app.LaunchScriptNames[0], shScript(s), 0o700
+}
+
+func shScript(s LaunchSpec) string {
+	var b strings.Builder
+	b.WriteString(`#!/bin/sh
+# manaboard 실행 스크립트 — manasetup 또는 manactl launch-script 가 만들었다. 비밀 값은 들어 있지 않다.
+# 키링 패스프레이즈 파일은 MANABOARD_PASSPHRASE_FILE 로 바꿀 수 있고, 없으면 manaboard 가 표준 입력에서 묻는다.
+# 추가 인자는 manaboard 에 그대로 넘긴다. 운영에서는 서비스 관리자(systemd 등)로 띄우고,
+# 평문 패스프레이즈 파일을 디스크에 두지 않는다.
 set -eu
-EXE=` + shQuote(exe) + `
-CONFIG=` + shQuote(conf) + `
-DEFAULT_PASSPHRASE_FILE=` + shQuote(pass) + `
+EXE=` + shQuote(s.Exe) + `
+DEFAULT_PASSPHRASE_FILE=` + shQuote(s.Passphrase) + `
 PASSPHRASE_FILE=${MANABOARD_PASSPHRASE_FILE:-$DEFAULT_PASSPHRASE_FILE}
-for f in "$EXE" "$CONFIG" "$PASSPHRASE_FILE"; do
+for f in "$EXE"`)
+	for _, a := range s.fixed() {
+		b.WriteString(" " + shQuote(a[1]))
+	}
+	b.WriteString(`; do
 	if [ ! -e "$f" ]; then
 		echo "start-manaboard: missing $f" >&2
 		exit 1
 	fi
 done
-exec "$EXE" -config "$CONFIG" -passphrase-file "$PASSPHRASE_FILE" "$@"
-`
+if [ -n "$PASSPHRASE_FILE" ]; then
+	if [ ! -e "$PASSPHRASE_FILE" ]; then
+		echo "start-manaboard: missing $PASSPHRASE_FILE" >&2
+		exit 1
+	fi
+	set -- -passphrase-file "$PASSPHRASE_FILE" "$@"
+fi
+exec "$EXE"`)
+	for _, a := range s.fixed() {
+		b.WriteString(" " + a[0] + " " + shQuote(a[1]))
+	}
+	b.WriteString(" \"$@\"\n")
+	return b.String()
 }
 
-func ps1Script(exe, conf, pass string) string {
-	return `# manaboard 실행 스크립트 — manasetup 이 만들었다.
-# 키링 패스프레이즈 파일은 -PassphraseFile 이나 환경 변수 MANABOARD_PASSPHRASE_FILE 로 바꿀 수 있다.
-# 추가 인자는 manaboard 에 그대로 넘긴다. 시작 시 자동 실행은 deploy\windows\install-task.ps1 로 등록한다.
+func ps1Script(s LaunchSpec) string {
+	var b strings.Builder
+	b.WriteString(`# manaboard 실행 스크립트 — manasetup 또는 manactl launch-script 가 만들었다. 비밀 값은 들어 있지 않다.
+# 키링 패스프레이즈 파일은 -PassphraseFile 이나 환경 변수 MANABOARD_PASSPHRASE_FILE 로 바꿀 수 있고,
+# 없으면 manaboard 가 표준 입력에서 묻는다. 추가 인자는 manaboard 에 그대로 넘긴다.
+# 시작 시 자동 실행은 deploy\windows\install-task.ps1 로 등록한다.
 param(
     [string] $PassphraseFile = $env:MANABOARD_PASSPHRASE_FILE,
     [Parameter(ValueFromRemainingArguments)] [string[]] $Rest = @()
 )
 $ErrorActionPreference = 'Stop'
-$Exe = ` + psQuote(exe) + `
-$Config = ` + psQuote(conf) + `
-if (-not $PassphraseFile) { $PassphraseFile = ` + psQuote(pass) + ` }
-foreach ($f in @($Exe, $Config, $PassphraseFile)) {
+$Exe = ` + psQuote(s.Exe) + `
+$Fixed = @(`)
+	var paths []string
+	for i, a := range s.fixed() {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString("'" + a[0] + "', " + psQuote(a[1]))
+		paths = append(paths, psQuote(a[1]))
+	}
+	b.WriteString(")\n")
+	if s.Passphrase != "" {
+		b.WriteString("if (-not $PassphraseFile) { $PassphraseFile = " + psQuote(s.Passphrase) + " }\n")
+	}
+	b.WriteString("foreach ($f in @(" + strings.Join(append([]string{"$Exe"}, paths...), ", ") + `)) {
     if (-not (Test-Path -LiteralPath $f)) { throw "start-manaboard: missing $f" }
 }
-& $Exe -config $Config -passphrase-file $PassphraseFile @Rest
+if ($PassphraseFile) {
+    if (-not (Test-Path -LiteralPath $PassphraseFile)) { throw "start-manaboard: missing $PassphraseFile" }
+    $Fixed += @('-passphrase-file', $PassphraseFile)
+}
+& $Exe @Fixed @Rest
 exit $LASTEXITCODE
-`
+`)
+	return b.String()
 }
 
 // systemdUnit 은 deploy/systemd/manaboard.service 와 같은 격리 설정에 이 인스턴스의 경로를 채운 유닛.

@@ -222,7 +222,7 @@ func RestoreBackup(src, dataDir string, signer *hybridsig.PrivateKey, serverID s
 	if err != nil {
 		return m, err
 	}
-	if err := prepareEmptyDirExcept(dataDir, "keyring.mbk", fsutil.LockFileName); err != nil {
+	if err := prepareEmptyDirExcept(dataDir, append([]string{"keyring.mbk", fsutil.LockFileName}, LaunchScriptNames...)...); err != nil {
 		return m, err
 	}
 	for _, f := range m.Body.Files {
@@ -247,6 +247,10 @@ func RestoreBackup(src, dataDir string, signer *hybridsig.PrivateKey, serverID s
 	}
 	return m, checkpoint.Append(append([]string{dataDir}, extraCPDirs...), cp)
 }
+
+// LaunchScriptNames 는 데이터 폴더에 둘 수 있는 실행 스크립트(manactl launch-script) 이름.
+// 비밀 값이 없고 백업·검증은 정해진 파일만 다루므로, 복원할 때 데이터 폴더에 있어도 된다.
+var LaunchScriptNames = []string{"start-manaboard.sh", "start-manaboard.ps1"}
 
 func prepareEmptyDir(dir string) error { return prepareEmptyDirExcept(dir) }
 

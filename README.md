@@ -45,7 +45,7 @@ Windows에서는 `scripts/dev.ps1`, Linux와 macOS에서는 `scripts/dev.sh`를 
 | `wasm` / `build` / `dist` | WASM 키 모듈 / 로컬 재현 빌드 → `bin/` / 4개 대상 배포 빌드 → `dist/` + `SHA256SUMS` |
 | `setup` / `run [-http]` / `smoke` / `clean` | 개발 환경 / 서버 실행(`-http`: 루프백 http) / 실시간 확인 / 산출물 삭제 |
 
-운영 도구는 `manactl`이다: `init`, `devcert`, `keygen`, `add-account`(첫 관리자 계정), `verify`, `repair`, `snapshot`, `rotate`, `drop-epoch`, `audit-prune`, `backup`, `verify-backup`, `restore`, `gc-blobs`, `migrate`. 각 명령의 설명은 [cmd/manactl/main.go](cmd/manactl/main.go) 머리말에 있다.
+운영 도구는 `manactl`이다: `init`, `devcert`, `keygen`, `add-account`(첫 관리자 계정), `launch-script`(데이터 폴더에 실행 스크립트), `verify`, `repair`, `snapshot`, `rotate`, `drop-epoch`, `audit-prune`, `backup`, `verify-backup`, `restore`, `gc-blobs`, `migrate`. 각 명령의 설명은 [cmd/manactl/main.go](cmd/manactl/main.go) 머리말에 있다.
 
 문서 명령행 도구는 `manacli`다(에이전트용 인터페이스): 로그인 화면과 같은 키 파일 방식으로 `login` 한 뒤 `read`·`list`·`search`·`boards`·`board`·`create`·`edit`·`post`·`write` 를 쓴다. 출력은 JSON 이다. 사용법은 `manacli help`, 구조와 보안은 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)의 "문서 JSON API와 manacli" 절을 본다.
 

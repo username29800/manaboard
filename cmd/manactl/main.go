@@ -5,6 +5,8 @@
 //	manactl keygen      -data DIR -user ID -out F [-pair]  키 파일(.mbkey) + 공개키(.pub) 생성 (클라이언트 측 생성과 동일)
 //	                                                    -pair: 패스프레이즈 대신 잠금 파일(F 의 .mbunlock)로 여는 키
 //	manactl add-account -data DIR -user ID [-pub F] [-password-file P]  승인 없이 활성 계정 + 공개키 등록(첫 관리자용)
+//	manactl launch-script -data DIR [-config F] [-passphrase-file P] [-exe M] [-format sh|ps1] [-force]
+//	                                                    DIR 에 이 데이터 폴더용 실행 스크립트(start-manaboard.sh 또는 .ps1) 작성
 //	manactl verify      -data DIR [-checkpoint-dir D]   체크포인트·MAC 체인·이벤트 재생·데이터 키 정합 전체 검증(읽기 전용)
 //	manactl repair      -data DIR                       끊긴 마지막 레코드의 바이트만 잘라냄(변조는 복구하지 않음)
 //	manactl snapshot    -data DIR                       상태 스냅샷 기록(기동 시간 단축)
@@ -30,7 +32,9 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -50,6 +54,7 @@ import (
 	"manaboard/internal/keystore"
 	"manaboard/internal/notify"
 	"manaboard/internal/server"
+	"manaboard/internal/setup"
 	"manaboard/internal/store"
 )
 
@@ -90,6 +95,10 @@ func main() {
 	pubFile := fs.String("pub", "", "공개키 파일 (add-account, keygen 이 만든 .pub; 없으면 표준 입력)")
 	pwFile := fs.String("password-file", "", "새 계정의 백업 비밀번호 파일 (add-account; 없으면 표준 입력)")
 	pair := fs.Bool("pair", false, "패스프레이즈 대신 잠금 파일(.mbunlock)로 여는 키 파일을 만든다 (keygen)")
+	config := fs.String("config", "", "스크립트가 넘길 manaboard 설정 파일 (launch-script)")
+	exePath := fs.String("exe", "", "manaboard 실행 파일 (launch-script; 기본: manactl 과 같은 폴더, 없으면 PATH)")
+	format := fs.String("format", "", "스크립트 형식 sh | ps1 (launch-script; 기본: 이 OS 에 맞게)")
+	force := fs.Bool("force", false, "이미 있는 스크립트를 덮어쓴다 (launch-script)")
 	fs.Parse(os.Args[2:])
 
 	var err error
@@ -116,6 +125,8 @@ func main() {
 		err = cmdKeygen(*user, *out, *pair)
 	case "add-account":
 		err = cmdAddAccount(*user, *pubFile, *pwFile)
+	case "launch-script":
+		err = cmdLaunchScript(*config, *exePath, *format, *force)
 	case "verify":
 		err = cmdVerify()
 	case "repair":
@@ -158,7 +169,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: manactl {init|devcert|keygen|add-account|verify|repair|snapshot|rotate|drop-epoch|audit-prune|backup|verify-backup|restore|gc-blobs|migrate} [flags]")
+	fmt.Fprintln(os.Stderr, "usage: manactl {init|devcert|keygen|add-account|launch-script|verify|repair|snapshot|rotate|drop-epoch|audit-prune|backup|verify-backup|restore|gc-blobs|migrate} [flags]")
 	os.Exit(2)
 }
 
@@ -633,4 +644,92 @@ func cmdMigrate() error {
 		fmt.Println("already current")
 	}
 	return err
+}
+
+// cmdLaunchScript 는 데이터 폴더에 그 폴더를 띄우는 실행 스크립트를 쓴다. 스크립트에는 비밀 값이 없고
+// (패스프레이즈 파일은 경로만), 백업·검증은 정해진 파일만 다루므로 데이터 폴더에 두어도 된다.
+func cmdLaunchScript(config, exe, format string, force bool) error {
+	dir, err := filepath.Abs(*data)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(filepath.Join(dir, "keyring.mbk")); err != nil {
+		return fmt.Errorf("%s is not a manaboard data directory (no keyring.mbk; run manactl init first)", dir)
+	}
+	spec := setup.LaunchSpec{Data: dir}
+	if config != "" {
+		if spec.Config, err = existingAbs(config); err != nil {
+			return fmt.Errorf("-config: %w", err)
+		}
+	}
+	if *passFile != "" {
+		if spec.Passphrase, err = existingAbs(*passFile); err != nil {
+			return fmt.Errorf("-passphrase-file: %w", err)
+		}
+		if rel, err := filepath.Rel(dir, spec.Passphrase); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return errors.New("-passphrase-file must be outside the data directory")
+		}
+	}
+	if exe == "" {
+		exe, err = findManaboard()
+		if err != nil {
+			return err
+		}
+	}
+	if spec.Exe, err = existingAbs(exe); err != nil {
+		return fmt.Errorf("-exe: %w", err)
+	}
+	goos := runtime.GOOS
+	switch format {
+	case "":
+	case "sh":
+		goos = "linux"
+	case "ps1":
+		goos = "windows"
+	default:
+		return errors.New("-format must be sh or ps1")
+	}
+	name, text, mode := setup.LaunchScript(goos, spec)
+	out := filepath.Join(dir, name)
+	if _, err := os.Stat(out); err == nil && !force {
+		return fmt.Errorf("%s exists (use -force to overwrite)", out)
+	}
+	if err := fsutil.WriteAtomic(out, []byte(text), mode); err != nil {
+		return err
+	}
+	fmt.Println("launch script:", out)
+	if spec.Passphrase == "" {
+		fmt.Println("no -passphrase-file: the script uses MANABOARD_PASSPHRASE_FILE, or manaboard asks on standard input")
+	}
+	return nil
+}
+
+func existingAbs(p string) (string, error) {
+	a, err := filepath.Abs(p)
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Stat(a); err != nil {
+		return "", err
+	}
+	return a, nil
+}
+
+// findManaboard 는 manactl 과 같은 폴더, 그다음 PATH 에서 manaboard 를 찾는다.
+func findManaboard() (string, error) {
+	name := "manaboard"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	if self, err := os.Executable(); err == nil {
+		p := filepath.Join(filepath.Dir(self), name)
+		if _, err := os.Stat(p); err == nil {
+			return p, nil
+		}
+	}
+	p, err := exec.LookPath("manaboard")
+	if err != nil {
+		return "", errors.New("manaboard not found next to manactl or in PATH (use -exe)")
+	}
+	return p, nil
 }
