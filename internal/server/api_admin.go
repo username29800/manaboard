@@ -75,51 +75,43 @@ func (s *Server) apiInvite(w http.ResponseWriter, r *http.Request, rc reqCtx) {
 }
 
 type apiGrant struct {
-	Who     string `json:"who"`
 	Obj     string `json:"obj"`
 	Section string `json:"section,omitempty"`
-	Perm    string `json:"perm"`
+	Subject string `json:"subject"`
+	Allow   string `json:"allow"`
+	Deny    string `json:"deny,omitempty"`
+	Source  string `json:"source,omitempty"` // "" 직접 설정 | preset(렌더링) | all(모든 문서 프리셋)
+}
+
+func toAPIGrant(e acl.RuleEntry) apiGrant {
+	g := apiGrant{Obj: e.Obj.Doc, Section: e.Obj.Section, Subject: e.Subject.String(), Allow: e.Bits.Allow.String(), Source: e.Source}
+	if e.Bits.Deny != 0 {
+		g.Deny = e.Bits.Deny.String()
+	}
+	return g
 }
 
 func (s *Server) apiGrants(w http.ResponseWriter, r *http.Request, rc reqCtx) {
-	all, err := s.a.Grants(rc.sess.UserID)
+	all, err := s.a.RuleList(rc.sess.UserID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	f := parseGrantFilter(r.URL.Query()) // 관리 화면의 권한 목록 필터와 같은 조건(gq, gobj, gwho, gscope, gr, gw, gx)
+	f := parseGrantFilter(r.URL.Query()) // 관리 화면의 권한 목록 필터와 같은 조건(gq, gobj, gwho, gscope, gsrc, gr, gw, gx, gd)
 	out := []apiGrant{}
 	for _, g := range all {
 		if f.match(g) {
-			out = append(out, apiGrant{Who: principalString(g.Who), Obj: g.Obj.Doc, Section: g.Obj.Section, Perm: g.Perm.String()})
+			out = append(out, toAPIGrant(g))
 		}
 	}
 	writeJSON(w, 200, map[string]any{"items": out})
 }
 
 type apiGrantReq struct {
-	Who  string `json:"who"`  // user:아이디 | doc:문서 | user:* | doc:*
-	Obj  string `json:"obj"`  // 문서ID 또는 문서ID#단락
-	Perm string `json:"perm"` // r, w, x 의 조합. 빈 값이나 "-" 는 부여를 지운다
-}
-
-// parsePerm 은 "rwx", "r-x", "rx", "-", "" 같은 권한 문자열을 읽는다.
-func parsePerm(s string) (acl.Perm, bool) {
-	var p acl.Perm
-	for _, c := range s {
-		switch c {
-		case 'r':
-			p |= acl.Read
-		case 'w':
-			p |= acl.Write
-		case 'x':
-			p |= acl.Ref
-		case '-':
-		default:
-			return 0, false
-		}
-	}
-	return p, len(s) <= 3
+	Who  string `json:"who"`  // user:아이디 | ugroup:그룹 | pgroup:권한그룹 | docmanagers (예전 user:* = ugroup:all)
+	Obj  string `json:"obj"`  // 문서ID, 문서ID#단락, 접두어*, dgroup:문서그룹 (줄바꿈으로 여럿), 가상 문서 system:virtual#단락
+	Perm string `json:"perm"` // 허용 비트(r, w, x 조합). 허용·차단이 모두 비면 규칙을 지운다
+	Deny string `json:"deny"` // 차단 비트
 }
 
 func (s *Server) apiGrant(w http.ResponseWriter, r *http.Request, rc reqCtx) {
@@ -128,16 +120,26 @@ func (s *Server) apiGrant(w http.ResponseWriter, r *http.Request, rc reqCtx) {
 		s.fail(w, r, app.ErrBadRequest)
 		return
 	}
-	who, ok1 := parsePrincipal(req.Who)
-	obj, ok2 := parseObject(req.Obj)
-	p, ok3 := parsePerm(strings.TrimSpace(req.Perm))
+	sub, ok1 := acl.ParseSubject(req.Who)
+	allow, ok2 := acl.ParsePerm(strings.TrimSpace(req.Perm))
+	deny, ok3 := acl.ParsePerm(strings.TrimSpace(req.Deny))
 	if !ok1 || !ok2 || !ok3 {
 		s.fail(w, r, app.ErrBadRequest)
 		return
 	}
-	if err := s.a.Grant(rc.c, rc.sess.UserID, who, obj, p); err != nil {
+	objs, err := s.a.ExpandTargets(app.SplitLines(req.Obj))
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, 200, apiGrant{Who: principalString(who), Obj: obj.Doc, Section: obj.Section, Perm: p.String()})
+	b := acl.Bits{Allow: allow, Deny: deny}
+	if err := s.a.SetRules(rc.c, rc.sess.UserID, objs, sub, b); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	out := []apiGrant{}
+	for _, o := range objs {
+		out = append(out, toAPIGrant(acl.RuleEntry{Obj: o, Subject: sub, Bits: b}))
+	}
+	writeJSON(w, 200, map[string]any{"items": out})
 }

@@ -539,3 +539,7 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--mana); }
 .mb-filter-bits legend { font-size: .85em; color: var(--muted); padding: 0 .2rem; }
 .mb-filter-bits label { display: flex; gap: .25rem; align-items: center; }
 .mb-filter > a { align-self: center; }
+
+/* 권한 화면 */
+.mb-compact-list { margin: .2rem 0 .6rem; padding-left: 1.2rem; }
+.mb-compact-list li { margin: .1rem 0; }

@@ -277,7 +277,7 @@ func TestEndToEnd(t *testing.T) {
 	e.stop()
 	e = startEnv(t, dir)
 	defer e.stop()
-	if !e.a.Policy.Effective(acl.User("bob"), acl.Object{Doc: "공개"}).Has(acl.Read) {
+	if !e.a.Policy.Effective("bob", acl.Object{Doc: "공개"}).Has(acl.Read) {
 		t.Fatal("grant lost after restart")
 	}
 	if threads, _ := e.a.Docs.Thread("질문", ""); len(threads) != 1 {

@@ -13,6 +13,7 @@ import (
 type TypeCode uint8
 
 const (
+	TypeVirtual   TypeCode = 0 // 가상 문서(system:virtual): 권한 전용 객체. 문서 저장소에 만들 수 없다(Valid 가 아니다)
 	TypeReference TypeCode = 1 // 참고자료: 위키 문서 (TOC + 페이지 헤더 자동)
 	TypeForum     TypeCode = 2 // 포럼: 인덱스 기반 스레드, 서브스레드
 	TypeWorkspace TypeCode = 3 // 워크스페이스: 역방향 스택 포럼 + 태그 기반 파일 저장소
@@ -35,6 +36,8 @@ func (t TypeCode) String() string {
 		return "acl"
 	case TypeBoard:
 		return "board"
+	case TypeVirtual:
+		return "virtual"
 	}
 	return "unknown"
 }
@@ -54,6 +57,8 @@ func (t TypeCode) Korean() string {
 		return "ACL 시스템 데이터"
 	case TypeBoard:
 		return "게시판"
+	case TypeVirtual:
+		return "가상 문서"
 	}
 	return "알 수 없음"
 }

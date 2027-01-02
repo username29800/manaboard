@@ -298,9 +298,9 @@ func TestRenameKeepsContentGrantsAndLinks(t *testing.T) {
 	must(a.AdminAccount(cl, "admin", "approve", "reader"))
 	must(a.CreateDoc(cl, "admin", "원래", doc.TypeReference, "# 공개\n\n보이는 글\n\n# 비밀 {#secret}\n\n숨은 글\n", doc.Meta{}))
 	must(a.CreateDoc(cl, "admin", "가리킴", doc.TypeReference, "[[원래]]", doc.Meta{}))
-	must(a.Policy.Grant("admin", acl.User("reader"), acl.Object{Doc: "원래"}, acl.Read|acl.Ref))
-	must(a.Policy.Grant("admin", acl.User("reader"), acl.Object{Doc: "가리킴"}, acl.Read|acl.Ref))
-	must(a.Policy.Grant("admin", acl.User("reader"), acl.Object{Doc: "원래", Section: "secret"}, acl.Ref)) // 단락: 참조만 → 숨김
+	must(a.Policy.SetRule("admin", acl.Object{Doc: "원래"}, acl.UserSubject("reader"), acl.Bits{Allow: acl.Read | acl.Ref}))
+	must(a.Policy.SetRule("admin", acl.Object{Doc: "가리킴"}, acl.UserSubject("reader"), acl.Bits{Allow: acl.Read | acl.Ref}))
+	must(a.Policy.SetRule("admin", acl.Object{Doc: "원래", Section: "secret"}, acl.UserSubject("reader"), acl.Bits{Allow: acl.Ref})) // 단락: 참조만 → 숨김
 	must(a.Notify.SetWatch("reader", "원래", true))
 
 	must(a.RenameDoc(cl, "admin", "원래", "바뀐"))
@@ -378,9 +378,9 @@ func TestFullTextSearchRespectsPermissions(t *testing.T) {
 	_, err := a.PostArticle(cl, "admin", "토론", doc.PostRequest{Kind: doc.PostNormal, Content: "반딧불이 관찰 일지"})
 	must(err)
 	for _, d := range []string{"공개문서", "토론"} {
-		must(a.Policy.Grant("admin", acl.User("reader"), acl.Object{Doc: d}, acl.Read|acl.Ref))
+		must(a.Policy.SetRule("admin", acl.Object{Doc: d}, acl.UserSubject("reader"), acl.Bits{Allow: acl.Read | acl.Ref}))
 	}
-	must(a.Policy.Grant("admin", acl.User("reader"), acl.Object{Doc: "공개문서", Section: "secret"}, acl.Ref))
+	must(a.Policy.SetRule("admin", acl.Object{Doc: "공개문서", Section: "secret"}, acl.UserSubject("reader"), acl.Bits{Allow: acl.Ref}))
 
 	res, err := a.Search(cl, "reader", "반딧불이", 1)
 	must(err)
@@ -512,7 +512,7 @@ func TestAuditRecordsSecurityEvents(t *testing.T) {
 	must(a.PutFile(cl, "admin", "감사:문서", "f.txt", doc.TagLatest, "text/plain", []byte("x")))
 	a.GetFile(cl, "admin", "감사:문서", "f.txt", doc.TagLatest)
 	a.ViewDoc(cl, "carol", "감사:문서", 0, "") // 권한 없음 → denied 기록
-	must(a.Grant(cl, "admin", acl.User("carol"), acl.Object{Doc: "감사:문서"}, acl.Read))
+	must(a.SetRule(cl, "admin", acl.Object{Doc: "감사:문서"}, acl.UserSubject("carol"), acl.Bits{Allow: acl.Read}))
 	must(a.PurgeDoc(cl, "admin", "감사:문서"))
 
 	entries, err := a.AuditQuery(cl, "admin", 1, 500, nil)
@@ -522,7 +522,7 @@ func TestAuditRecordsSecurityEvents(t *testing.T) {
 		seen[e.Action+"/"+e.Result] = e.Net
 	}
 	for _, want := range []string{"account.approve/ok", "login.backup/failed", "doc.create/ok", "file.put/ok", "file.get/ok",
-		"doc.read/denied", "acl.set/ok", "doc.purge/ok", "audit.read/ok"} {
+		"doc.read/denied", "acl.rule/ok", "doc.purge/ok", "audit.read/ok"} {
 		if _, ok := seen[want]; !ok {
 			t.Errorf("missing audit record %s (have %v)", want, seen)
 		}
@@ -550,7 +550,7 @@ func TestQuotas(t *testing.T) {
 	}
 	must(a.Accounts.RegisterTrusted("dan", "calm orchard beneath stars"))
 	must(a.AdminAccount(cl, "admin", "approve", "dan"))
-	must(a.Policy.Grant("admin", acl.User("dan"), CreateObject, acl.Write))
+	must(a.Policy.SetRule("admin", CreateObject, acl.UserSubject("dan"), acl.Bits{Allow: acl.Write}))
 	must(a.CreateDoc(cl, "dan", "댄:작업", doc.TypeWorkspace, "", doc.Meta{}))
 	if err := a.CreateDoc(cl, "dan", "댄:둘째", doc.TypeReference, "", doc.Meta{}); err != ErrQuota {
 		t.Fatalf("doc quota: %v", err)

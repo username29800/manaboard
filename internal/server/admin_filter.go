@@ -85,9 +85,11 @@ func (f docFilter) match(x doc.Info) bool {
 type grantFilter struct {
 	Q       string // 객체·단락·주체 부분 일치
 	Obj     string // 객체: 문서 ID(끝에 * 이면 접두어), "#단락" 을 붙이면 그 단락만
-	Who     string // 주체: user:아이디, doc:문서ID, user:/doc:(종류만), 또는 아이디
+	Who     string // 주체: user:아이디, ugroup:그룹, pgroup:그룹, preset:프리셋, docmanagers, 종류만(user: 등), 또는 ID
 	Scope   string // "" 전체 | "doc" 문서 전체에 건 것 | "section" 단락에 건 것
-	R, W, X bool   // 고른 비트를 모두 가진 항목만
+	Source  string // "" 전체 | "direct" 직접 설정 | "rendered" 렌더링(프리셋·권한 그룹 범위)
+	R, W, X bool   // 고른 비트를 모두 허용하는 항목만
+	Deny    bool   // 차단 비트가 있는 항목만
 }
 
 func parseGrantFilter(q url.Values) grantFilter {
@@ -96,12 +98,16 @@ func parseGrantFilter(q url.Values) grantFilter {
 	case "doc", "section":
 		f.Scope = s
 	}
-	f.R, f.W, f.X = q.Get("gr") == "1", q.Get("gw") == "1", q.Get("gx") == "1"
+	switch s := filterValue(q, "gsrc"); s {
+	case "direct", "rendered":
+		f.Source = s
+	}
+	f.R, f.W, f.X, f.Deny = q.Get("gr") == "1", q.Get("gw") == "1", q.Get("gx") == "1", q.Get("gd") == "1"
 	return f
 }
 
 func (f grantFilter) Active() bool {
-	return f.Q != "" || f.Obj != "" || f.Who != "" || f.Scope != "" || f.R || f.W || f.X
+	return f.Q != "" || f.Obj != "" || f.Who != "" || f.Scope != "" || f.Source != "" || f.R || f.W || f.X || f.Deny
 }
 
 func (f grantFilter) perm() acl.Perm {
@@ -118,8 +124,8 @@ func (f grantFilter) perm() acl.Perm {
 	return p
 }
 
-func (f grantFilter) match(g acl.GrantEntry) bool {
-	if f.Q != "" && !containsFold(g.Obj.Doc, f.Q) && !containsFold(principalString(g.Who), f.Q) && !containsFold(g.Obj.Section, f.Q) {
+func (f grantFilter) match(g acl.RuleEntry) bool {
+	if f.Q != "" && !containsFold(g.Obj.Doc, f.Q) && !containsFold(g.Subject.String(), f.Q) && !containsFold(g.Obj.Section, f.Q) {
 		return false
 	}
 	switch f.Scope {
@@ -132,10 +138,20 @@ func (f grantFilter) match(g acl.GrantEntry) bool {
 			return false
 		}
 	}
-	if !g.Perm.Has(f.perm()) {
+	switch f.Source {
+	case "direct":
+		if g.Source != "" {
+			return false
+		}
+	case "rendered":
+		if g.Source == "" {
+			return false
+		}
+	}
+	if !g.Bits.Allow.Has(f.perm()) || (f.Deny && g.Bits.Deny == 0) {
 		return false
 	}
-	return matchObject(g.Obj, f.Obj) && matchPrincipal(g.Who, f.Who)
+	return matchObject(g.Obj, f.Obj) && matchSubject(g.Subject, f.Who)
 }
 
 // matchObject: "문서", "접두어*", "문서#단락", "#단락"(어느 문서든 그 단락).
@@ -157,27 +173,25 @@ func matchObject(o acl.Object, pat string) bool {
 	}
 }
 
-// matchPrincipal: "user:아이디", "doc:문서ID", "user:"/"doc:"(종류만), 종류 없는 "아이디".
-func matchPrincipal(p acl.Principal, pat string) bool {
+// matchSubject: "user:아이디"처럼 종류와 ID, "user:"처럼 종류만, 종류 없는 ID.
+func matchSubject(s acl.Subject, pat string) bool {
 	if pat == "" {
 		return true
 	}
-	kind, id, ok := strings.Cut(pat, ":")
-	if ok {
-		switch strings.ToLower(kind) {
-		case "user":
-			if p.Kind != acl.UserPrincipal {
-				return false
-			}
-		case "doc":
-			if p.Kind != acl.DocPrincipal {
-				return false
-			}
-		default:
-			// 문서 ID 에 ':' 가 들어갈 수 있으니(system:acl 등) 종류 없는 ID 로 본다.
-			return strings.EqualFold(p.ID, pat)
-		}
-		return id == "" || strings.EqualFold(p.ID, id)
+	if strings.EqualFold(pat, "docmanagers") {
+		return s.Kind == acl.SubDocManagers
 	}
-	return strings.EqualFold(p.ID, pat)
+	kind, id, ok := strings.Cut(pat, ":")
+	if !ok {
+		return strings.EqualFold(s.ID, pat)
+	}
+	want := map[string]acl.SubjectKind{"user": acl.SubUser, "ugroup": acl.SubUserGroup, "pgroup": acl.SubPermGroup, "preset": acl.SubPreset}
+	k, known := want[strings.ToLower(kind)]
+	if !known {
+		return strings.EqualFold(s.ID, pat)
+	}
+	if id == "*" { // 예전 표기 user:* = 모든 사용자 그룹
+		return s == acl.Subject{Kind: acl.SubUserGroup, ID: acl.AllUsers}
+	}
+	return s.Kind == k && (id == "" || strings.EqualFold(s.ID, id))
 }

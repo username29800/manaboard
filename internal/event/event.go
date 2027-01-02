@@ -43,7 +43,17 @@ const (
 	InviteConsumed        store.Kind = 0x0112
 
 	// acl (0x02xx)
-	ACLSet store.Kind = 0x0201
+	ACLSet store.Kind = 0x0201 // 예전 사용자 기준 부여. 재생할 때 문서 기준 규칙으로 바꾼다(새로 쓰지 않는다)
+	// 문서 기준 권한 모델
+	ACLRule          store.Kind = 0x0202 // 문서·단락 규칙 설정
+	ACLInherit       store.Kind = 0x0203 // 그룹형 문서의 권한 상속
+	ACLUserAttrs     store.Kind = 0x0204 // 사용자 특성
+	ACLUserGroup     store.Kind = 0x0205 // 사용자 그룹 정의·삭제
+	ACLDocGroup      store.Kind = 0x0206 // 문서 그룹 정의·삭제
+	ACLPreset        store.Kind = 0x0207 // 권한 프리셋·권한 그룹 정의·삭제
+	ACLDocRenamed    store.Kind = 0x0208 // 문서 이름 변경(규칙·그룹·범위를 새 이름으로)
+	ACLDocForgotten  store.Kind = 0x0209 // 문서 파기(규칙·그룹·범위에서 지움)
+	ACLUserForgotten store.Kind = 0x020A // 계정 삭제(특성과 그 사용자를 주체로 한 규칙을 지움)
 
 	// doc (0x03xx)
 	DocCreated      store.Kind = 0x0301

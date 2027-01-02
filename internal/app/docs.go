@@ -17,21 +17,9 @@ import (
 	"manaboard/internal/notify"
 )
 
-// CreateObject 는 "문서를 만들 수 있는 권한"의 객체. 관리자가 사용자(또는 User("*"))에게 W 를 부여한다.
-var CreateObject = acl.Object{Doc: "system:create"}
-
-// EnsureDefaults 는 첫 기동 시 기본 정책을 설정한다: 문서는 서로 읽기·참조(임베딩·링크)할 수 있고
-// 사용자를 멘션할 수 있다. 사용자 권한은 기본 없음 — 문서 안의 실효 권한은 사용자 권한으로 다시
-// 마스킹되므로, 이 기본값이 열람자에게 새 권한을 주지는 않는다.
-func (a *App) EnsureDefaults() error {
-	if a.Policy.HasAnyGrants() {
-		return nil
-	}
-	if err := a.Policy.SystemSet("system:init", acl.Doc(acl.Wildcard), acl.Object{Doc: acl.Wildcard}, acl.Read|acl.Ref); err != nil {
-		return err
-	}
-	return a.Policy.SystemSet("system:init", acl.Doc(acl.Wildcard), acl.Object{Doc: "user:*"}, acl.Ref)
-}
+// EnsureDefaults 는 첫 기동 시 기본 정책을 설정한다. 문서 중심 모델에서는 기본 규칙이 필요 없다:
+// 문서는 만들 때 만든 사람·문서 관리자에게 규칙이 붙고, 그 밖에는 기본 거부다.
+func (a *App) EnsureDefaults() error { return nil }
 
 // FileHref 는 워크스페이스 파일 주소. 문서 ID 에 '/' 가 들어갈 수 있으므로 경로가 아닌 질의 문자열을 쓴다.
 func FileHref(docID, name, tag string) string {
@@ -60,8 +48,9 @@ type resolver struct {
 	seen      map[string]bool // 임베딩 순환 방지
 }
 
+// inDoc 은 컨테이너 문서 안에서 다른 객체를 참조·임베딩할 때의 권한: 열람자 자신의 권한으로 판단한다.
 func (r *resolver) inDoc(obj acl.Object) acl.Perm {
-	return r.a.Policy.InDocument(r.viewer, r.container, obj)
+	return r.a.Policy.Effective(r.viewer, obj)
 }
 
 func (r *resolver) Link(ref markup.Ref) (string, bool) {
@@ -162,7 +151,7 @@ func (r *resolver) SectionVisible(sec string) bool {
 	if sec == "" {
 		return true // 문서 전체 R 은 이미 확인됨
 	}
-	return r.a.Policy.Effective(acl.User(r.viewer), acl.Object{Doc: r.container, Section: sec}).Has(acl.Read)
+	return r.a.Policy.Effective(r.viewer, acl.Object{Doc: r.container, Section: sec}).Has(acl.Read)
 }
 
 func (r *resolver) BareIndex(tok string) (string, bool) {
@@ -242,6 +231,8 @@ type Page struct {
 	CanEdit  bool
 	CanPost  bool
 	CanPurge bool
+	// CanPerms 는 문서 권한 설정 화면(만든 사람 또는 관리자 경로).
+	CanPerms bool
 	OldRev   bool
 	// CanManage 는 이름 바꾸기·휴지통(문서 W). 휴지통의 문서는 Info.Trashed 로 표시된다.
 	CanManage bool
@@ -298,6 +289,7 @@ func (a *App) ViewDoc(c Client, viewer, id string, rev int, sub string) (*Page, 
 	p := &Page{Info: info, Rev: r, BodyHTML: out.HTML, Sub: sub, OldRev: rev > 0 && rev != info.Rev,
 		CanEdit:  a.can(viewer, acl.Object{Doc: id}, acl.Write) && info.Type != doc.TypeACL,
 		CanPurge: a.can(viewer, acl.Object{Doc: id}, acl.Write) && a.can(viewer, Sec(SecDocuments), acl.Write) && info.Type != doc.TypeACL}
+	p.CanPerms = info.Type != doc.TypeACL && (a.isOwner(viewer, id) || a.canEditRules(viewer))
 	p.CanManage = p.CanEdit
 	if info.Trashed != nil {
 		p.CanEdit = false
@@ -457,7 +449,7 @@ func (a *App) CreateDoc(c Client, actor, id string, typ doc.TypeCode, content st
 	}
 	err := a.Docs.Create(id, typ, actor, content, meta)
 	if err == nil {
-		err = a.Policy.SystemSet("system:owner", acl.User(actor), acl.Object{Doc: id}, acl.All)
+		err = a.newDocRules(actor, id)
 	}
 	a.audit(audit.Entry{Actor: actor, Action: "doc.create", Target: id, Detail: typ.String(), Result: result(err), Net: c.net()})
 	return err
@@ -496,7 +488,7 @@ func (a *App) checkSectionWrites(actor, id, oldSrc, newSrc string) error {
 		if sec == "" || o[sec] == n[sec] {
 			continue
 		}
-		if !a.Policy.Effective(acl.User(actor), acl.Object{Doc: id, Section: sec}).Has(acl.Write) {
+		if !a.Policy.Effective(actor, acl.Object{Doc: id, Section: sec}).Has(acl.Write) {
 			return errors.New("app: no write permission for section " + sec)
 		}
 	}
@@ -541,12 +533,7 @@ func (a *App) PurgeDoc(c Client, actor, id string) error {
 	}
 	err := a.Docs.Purge(id, actor)
 	if err == nil {
-		if e := a.Policy.RevokeObject("system:purge", id); e != nil {
-			err = e
-		}
-		if e := a.Policy.RevokeAllFor("system:purge", acl.Doc(id)); e != nil && err == nil {
-			err = e
-		}
+		err = a.Policy.ForgetDoc("system:purge", id)
 	}
 	a.audit(audit.Entry{Actor: actor, Action: "doc.purge", Target: id, Result: result(err), Net: c.net()})
 	return err

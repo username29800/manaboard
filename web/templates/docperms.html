@@ -1,0 +1,63 @@
+{{define "docperms"}}
+{{with .Data}}
+<h1 class="mb-section-title">{{template "i" "t-acl"}}{{t "perm.doc.title"}}: <a href="{{dochref .ID}}">{{.ID}}</a></h1>
+<p class="mb-muted">{{t "perm.doc.intro"}} <strong><code>{{.Mine}}</code></strong></p>
+
+<section class="mb-panel" aria-labelledby="dp1">
+  <h2 id="dp1">{{t "perm.doc.rules"}}</h2>
+  <div class="mb-scroll"><table>
+    <thead><tr><th>{{t "perm.col.section"}}</th><th>{{t "perm.subject"}}</th><th>{{t "perm.allow"}}</th><th>{{t "perm.deny"}}</th><th>{{t "perm.source"}}</th><th></th></tr></thead>
+    <tbody>{{range .Rules}}<tr><td>{{.Obj.Section}}</td><td>{{subject .Subject}}</td><td><code>{{.Bits.Allow}}</code></td><td>{{if .Bits.Deny}}<code>{{.Bits.Deny}}</code>{{end}}</td>
+      <td>{{if eq .Source ""}}{{t "perm.source.direct"}}{{else}}{{t "perm.source.rendered"}}{{end}}</td>
+      <td>{{if and (eq .Source "") (or $.Data.Admin (and $.Data.Owner (eq .Obj.Section "") (eq .Subject.Kind 3)))}}<form method="post" action="/admin/grant" class="mb-inline"><input type="hidden" name="back" value="{{$.Data.ID}}"><input type="hidden" name="who" value="{{.Subject}}"><input type="hidden" name="obj" value="{{.Obj}}"><button type="submit" name="op" value="clear" class="mb-danger">{{t "perm.remove"}}</button></form>{{end}}</td></tr>
+    {{else}}<tr><td colspan="6" class="mb-muted">{{t "perm.doc.norules"}}</td></tr>{{end}}</tbody>
+  </table></div>
+  {{if .GroupDoc}}<p class="mb-muted">{{t "perm.inherit"}}: {{if .Inherit}}{{t "perm.inherit.on"}}{{else}}{{t "perm.inherit.off"}}{{end}}</p>{{end}}
+</section>
+
+{{if and .Owner (not .Admin)}}
+<section class="mb-panel" aria-labelledby="dp2">
+  <h2 id="dp2">{{t "perm.doc.owner"}}</h2>
+  <p class="mb-muted">{{t "perm.doc.owner.help"}}</p>
+  {{if .MyGroups}}
+  <form method="post" action="/admin/grant" class="mb-form mb-row">
+    <input type="hidden" name="back" value="{{.ID}}"><input type="hidden" name="obj" value="{{.ID}}">
+    <label>{{t "perm.doc.group"}} <select name="who">{{range .MyGroups}}<option value="{{.}}">{{.ID}}{{with index $.Data.GroupTitle .ID}} — {{.}}{{end}}</option>{{end}}</select></label>
+    <fieldset class="mb-filter-bits"><legend>{{t "perm.allow"}}</legend>
+      <label><input type="checkbox" name="r" value="1"> r</label><label><input type="checkbox" name="w" value="1"> w</label><label><input type="checkbox" name="x" value="1"> x</label>
+    </fieldset>
+    <button type="submit" name="op" value="set">{{t "perm.set"}}</button>
+  </form>
+  {{else}}<p class="mb-muted">{{t "perm.doc.nogroups"}}</p>{{end}}
+</section>
+{{end}}
+
+{{if .Admin}}
+<section class="mb-panel" aria-labelledby="dp3">
+  <h2 id="dp3">{{t "perm.doc.admin"}}</h2>
+  <form method="post" action="/admin/grant" class="mb-form">
+    <input type="hidden" name="back" value="{{.ID}}">
+    <div class="mb-row">
+      <label>{{t "perm.subject"}} <input name="who" required maxlength="80" placeholder="ugroup:dev"></label>
+      <label>{{t "perm.col.obj"}} <input name="obj" required value="{{.ID}}" maxlength="400"></label>
+      <fieldset class="mb-filter-bits"><legend>{{t "perm.allow"}}</legend>
+        <label><input type="checkbox" name="r" value="1"> r</label><label><input type="checkbox" name="w" value="1"> w</label><label><input type="checkbox" name="x" value="1"> x</label>
+      </fieldset>
+      <fieldset class="mb-filter-bits"><legend>{{t "perm.deny"}}</legend>
+        <label><input type="checkbox" name="dr" value="1"> r</label><label><input type="checkbox" name="dw" value="1"> w</label><label><input type="checkbox" name="dx" value="1"> x</label>
+      </fieldset>
+      <button type="submit" name="op" value="set">{{t "perm.set"}}</button>
+    </div>
+    <small class="mb-muted">{{t "perm.help.subject"}}</small>
+  </form>
+  {{if .GroupDoc}}
+  <form method="post" action="/admin/inherit" class="mb-form mb-row">
+    <input type="hidden" name="back" value="1"><input type="hidden" name="doc" value="{{.ID}}">
+    <label><input type="checkbox" name="on" value="1"{{if .Inherit}} checked{{end}}> {{t "perm.inherit.label"}}</label>
+    <button type="submit">{{t "struct.save"}}</button>
+  </form>
+  {{end}}
+</section>
+{{end}}
+{{end}}
+{{end}}

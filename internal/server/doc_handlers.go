@@ -131,6 +131,12 @@ type historyView struct {
 	CanRevert bool
 }
 
+// docPermsView 는 문서 권한 화면.
+type docPermsView struct {
+	ID string
+	app.DocPerms
+}
+
 func (s *Server) docGet(w http.ResponseWriter, r *http.Request, rc reqCtx) {
 	id := r.PathValue("id")
 	q := r.URL.Query()
@@ -163,6 +169,14 @@ func (s *Server) docGet(w http.ResponseWriter, r *http.Request, rc reqCtx) {
 		}
 		s.render(w, r, 200, "history", view{Title: "역사: " + id, Data: historyView{ID: id, Revs: revs,
 			CanRevert: s.a.Permits(who, acl.Object{Doc: id}, acl.Write)}})
+		return
+	case "perms":
+		dp, err := s.a.DocPermsAs(who, id)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		s.render(w, r, 200, "docperms", view{Title: tr(r, "perm.doc.title") + ": " + id, Data: docPermsView{ID: id, DocPerms: dp}})
 		return
 	case "write":
 		if !app.SessionMay(rc.sess, true) {
@@ -408,7 +422,8 @@ type adminView struct {
 	Users       section[[]auth.AccountInfo]
 	Documents   section[[]doc.Info]
 	Trash       []doc.Info
-	Grants      section[[]acl.GrantEntry]
+	Grants      section[[]acl.RuleEntry]
+	Structure   section[app.Structure]
 	Tags        section[map[string][]doc.TagRequest]
 	Audit       section[[]audit.Entry]
 	Admins      []string
@@ -473,8 +488,11 @@ func (s *Server) adminView(rc reqCtx, q url.Values) *adminView {
 		v.Trash = s.a.TrashedAs(who)
 	}
 	if v.Grants.Visible, v.Grants.Writable = sec(app.SecGrants); v.Grants.Visible {
-		all, _ := s.a.Grants(u)
+		all, _ := s.a.RuleList(u)
 		v.Grants.Items, v.GrMore = filterCap(all, v.GrantF.match)
+	}
+	if v.Structure.Visible, v.Structure.Writable = sec(app.SecStructure); v.Structure.Visible {
+		v.Structure.Items, _ = s.a.StructureAs(u)
 	}
 	if v.Tags.Visible, v.Tags.Writable = sec(app.SecTags); v.Tags.Visible {
 		v.Tags.Items = s.a.Docs.PendingTagRequests()
@@ -494,53 +512,6 @@ func (s *Server) adminAccount(w http.ResponseWriter, r *http.Request, rc reqCtx)
 		return
 	}
 	redirect(w, r, "/w/system:acl", "done")
-}
-
-// parsePrincipal 은 "user:alice" / "doc:문서" / "user:*" 를 해석한다.
-func parsePrincipal(s string) (acl.Principal, bool) {
-	s = strings.TrimSpace(s)
-	switch {
-	case strings.HasPrefix(s, "user:"):
-		id := strings.TrimPrefix(s, "user:")
-		return acl.User(id), id == acl.Wildcard || auth.ValidUserID(id)
-	case strings.HasPrefix(s, "doc:"):
-		id := strings.TrimPrefix(s, "doc:")
-		return acl.Doc(id), id == acl.Wildcard || doc.ValidDocID(id) == nil
-	}
-	return acl.Principal{}, false
-}
-
-func parseObject(s string) (acl.Object, bool) {
-	s = strings.TrimSpace(s)
-	d, sec, _ := strings.Cut(s, "#")
-	if d == "" {
-		return acl.Object{}, false
-	}
-	return acl.Object{Doc: d, Section: sec}, true
-}
-
-func (s *Server) adminGrant(w http.ResponseWriter, r *http.Request, rc reqCtx) {
-	who, ok1 := parsePrincipal(r.FormValue("who"))
-	obj, ok2 := parseObject(r.FormValue("obj"))
-	if !ok1 || !ok2 {
-		s.fail(w, r, app.ErrBadRequest)
-		return
-	}
-	var p acl.Perm
-	if r.FormValue("r") == "1" {
-		p |= acl.Read
-	}
-	if r.FormValue("w") == "1" {
-		p |= acl.Write
-	}
-	if r.FormValue("x") == "1" {
-		p |= acl.Ref
-	}
-	if err := s.a.Grant(rc.c, rc.sess.UserID, who, obj, p); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	redirect(w, r, "/w/system:acl#h-grants", "done")
 }
 
 func (s *Server) adminTag(w http.ResponseWriter, r *http.Request, rc reqCtx) {

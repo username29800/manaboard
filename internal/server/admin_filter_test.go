@@ -50,30 +50,36 @@ func TestDocFilter(t *testing.T) {
 }
 
 func TestGrantFilter(t *testing.T) {
-	gs := []acl.GrantEntry{
-		{Who: acl.User("alice"), Obj: acl.Object{Doc: "system:acl"}, Perm: acl.Read | acl.Write},
-		{Who: acl.User("bob"), Obj: acl.Object{Doc: "설계/개요", Section: "h-secret"}, Perm: acl.Ref},
-		{Who: acl.Doc("설계/개요"), Obj: acl.Object{Doc: "설계/부록"}, Perm: acl.Read},
+	gs := []acl.RuleEntry{
+		{Subject: acl.UserSubject("alice"), Obj: acl.Object{Doc: "system:acl"}, Bits: acl.Bits{Allow: acl.Read | acl.Write}},
+		{Subject: acl.UserSubject("bob"), Obj: acl.Object{Doc: "설계/개요", Section: "h-secret"}, Bits: acl.Bits{Allow: acl.Ref, Deny: acl.Write}},
+		{Subject: acl.Subject{Kind: acl.SubPreset, ID: "readers"}, Obj: acl.Object{Doc: "설계/부록"}, Bits: acl.Bits{Allow: acl.Read}, Source: "preset"},
+		{Subject: acl.Subject{Kind: acl.SubUserGroup, ID: acl.AllUsers}, Obj: acl.Object{Doc: "안내"}, Bits: acl.Bits{Allow: acl.Read | acl.Ref}},
 	}
 	cases := []struct {
 		q    string
 		want string // 맞는 항목 번호
 	}{
-		{"", "012"},
+		{"", "0123"},
 		{"gobj=system:acl", "0"},
 		{"gobj=설계*", "12"},
 		{"gobj=설계/개요%23h-secret", "1"},
 		{"gobj=%23h-secret", "1"},
 		{"gwho=user:", "01"},
-		{"gwho=doc:", "2"},
-		{"gwho=doc:설계/개요", "2"},
-		{"gwho=user:설계/개요", ""},
+		{"gwho=preset:", "2"},
+		{"gwho=preset:readers", "2"},
+		{"gwho=user:readers", ""},
+		{"gwho=ugroup:all", "3"},
+		{"gwho=user:*", "3"},
 		{"gwho=ALICE", "0"},
 		{"gscope=section", "1"},
-		{"gscope=doc", "02"},
-		{"gr=1", "02"},
+		{"gscope=doc", "023"},
+		{"gsrc=direct", "013"},
+		{"gsrc=rendered", "2"},
+		{"gr=1", "023"},
 		{"gr=1&gw=1", "0"},
-		{"gx=1", "1"},
+		{"gx=1", "13"},
+		{"gd=1", "1"},
 		{"gq=부록", "2"},
 		{"gwho=user:&gr=1", "0"},
 	}
@@ -106,7 +112,7 @@ func FuzzAdminFilters(f *testing.F) {
 			}
 		}
 		df.match(doc.Info{ID: dq, Creator: gq})
-		gf.match(acl.GrantEntry{Who: acl.User(dq), Obj: acl.Object{Doc: gq, Section: dq}})
+		gf.match(acl.RuleEntry{Subject: acl.UserSubject(dq), Obj: acl.Object{Doc: gq, Section: dq}})
 	})
 }
 

@@ -45,7 +45,7 @@ func (a *App) seedIfMissing(d seedDoc) (bool, error) {
 	if err := a.Docs.Create(d.ID, d.Type, "system", d.Content, d.Meta); err != nil {
 		return false, err
 	}
-	return true, a.Policy.SystemSet("system:init", acl.User(acl.Wildcard), acl.Object{Doc: d.ID}, acl.Read|acl.Ref)
+	return true, a.Policy.SetRule("system:init", acl.Object{Doc: d.ID}, acl.Subject{Kind: acl.SubUserGroup, ID: acl.AllUsers}, acl.Bits{Allow: acl.Read | acl.Ref})
 }
 
 // SeedHelp 는 문법 도움말 문서가 없으면 만든다.

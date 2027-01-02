@@ -75,9 +75,9 @@ func login(t *testing.T, reg *auth.Registry, user, kid string, k *hybridsig.Priv
 
 func snapshot(p *acl.Policy) string {
 	var sb strings.Builder
-	for _, who := range []acl.Principal{acl.User("alice"), acl.User("carol"), acl.Doc("index")} {
+	for _, who := range []string{"alice", "carol", "dave"} {
 		for _, obj := range []acl.Object{{Doc: acl.SystemACLDoc}, {Doc: "d1"}, {Doc: "d1", Section: "s1"}, {Doc: "tmp"}} {
-			sb.WriteString(who.ID + "/" + obj.Doc + "#" + obj.Section + "=" + p.Effective(who, obj).String() + " ")
+			sb.WriteString(who + "/" + obj.Doc + "#" + obj.Section + "=" + p.Effective(who, obj).String() + " ")
 		}
 	}
 	return sb.String()
@@ -106,13 +106,18 @@ func TestStateSurvivesRestartWithSnapshots(t *testing.T) {
 	must(t, w.reg.RevokeKey("alice", kid1))
 	must(t, w.reg.ChangeBackupPassword("alice", newPW))
 	d1, sec := acl.Object{Doc: "d1"}, acl.Object{Doc: "d1", Section: "s1"}
-	must(t, w.pol.Grant("root", acl.User("alice"), acl.Object{Doc: acl.SystemACLDoc}, acl.Read|acl.Write))
-	must(t, w.pol.Grant("root", acl.User("alice"), d1, acl.Read|acl.Ref))
-	must(t, w.pol.Grant("alice", acl.User("carol"), d1, acl.Read))
-	must(t, w.pol.Grant("root", acl.User("carol"), sec, acl.Read))
-	must(t, w.pol.Grant("root", acl.Doc("index"), d1, acl.Ref))
-	must(t, w.pol.Grant("root", acl.User("alice"), acl.Object{Doc: "tmp"}, acl.Read))
-	must(t, w.pol.Grant("root", acl.User("alice"), acl.Object{Doc: "tmp"}, acl.None))
+	rule := func(who string, obj acl.Object, b acl.Bits) error {
+		return w.pol.SetRule("root", obj, acl.UserSubject(who), b)
+	}
+	must(t, rule("alice", acl.Object{Doc: acl.SystemACLDoc}, acl.Bits{Allow: acl.Read | acl.Write}))
+	must(t, rule("alice", d1, acl.Bits{Allow: acl.Read | acl.Ref}))
+	must(t, rule("carol", d1, acl.Bits{Allow: acl.Read}))
+	must(t, rule("carol", sec, acl.Bits{Allow: acl.Read}))
+	must(t, w.pol.PutUserGroup("root", acl.UserGroup{ID: "team"}))
+	must(t, w.pol.SetUser("root", "dave", acl.UserAttrs{UserGroups: []string{"team"}}))
+	must(t, w.pol.PutPreset("root", acl.Preset{ID: "ro", UserGroups: []string{"team"}, Docs: []string{"d1"}, Allow: acl.Ref, Deny: acl.Write}))
+	must(t, rule("alice", acl.Object{Doc: "tmp"}, acl.Bits{Allow: acl.Read}))
+	must(t, rule("alice", acl.Object{Doc: "tmp"}, acl.Bits{}))
 
 	before := snapshot(w.pol)
 	w.log.Close()
@@ -222,10 +227,10 @@ func TestFailedPersistLeavesStateUnchanged(t *testing.T) {
 	}
 	pol := acl.NewPolicy("root")
 	pol.AttachSink(failingSink{})
-	if pol.Grant("root", acl.User("alice"), acl.Object{Doc: "d1"}, acl.Read) == nil {
+	if pol.SetRule("root", acl.Object{Doc: "d1"}, acl.UserSubject("alice"), acl.Bits{Allow: acl.Read}) == nil {
 		t.Fatal("grant succeeded although persisting failed")
 	}
-	if pol.Effective(acl.User("alice"), acl.Object{Doc: "d1"}) != acl.None {
+	if pol.Effective("alice", acl.Object{Doc: "d1"}) != acl.None {
 		t.Fatal("grant applied in memory although it was never persisted")
 	}
 }

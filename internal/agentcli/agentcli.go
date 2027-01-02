@@ -93,8 +93,10 @@ const Usage = `manacli — manaboard 문서 명령행 도구(에이전트용)
   manacli approve ID | reject ID                     가입 승인·거절
   manacli suspend ID | reinstate ID                  계정 정지·복구(삭제는 화면에서만)
   manacli invite                                     초대 코드 발급(한 번만 보인다)
-  manacli grants [-obj 문서ID|접두어*|문서#단락] [-who user:ID|doc:문서|user:]
-  manacli grant 주체 객체 권한                       예: grant user:bob system:acl#new-accounts rwx  (권한 '-' = 지우기)
+  manacli grants [-obj 문서ID|접두어*|문서#단락] [-who user:ID|ugroup:그룹|pgroup:그룹|user:]
+  manacli grant 주체 대상 허용 [-deny 차단]          예: grant pgroup:editors 매뉴얼/* rw-  (허용 '-' 에 -deny 없음 = 규칙 지우기)
+      주체: user:ID, ugroup:그룹(ugroup:all = 모든 사용자), pgroup:권한그룹, docmanagers
+      대상: 문서, 문서#단락, 접두어*, dgroup:문서그룹, 가상 문서 system:virtual#create 등
 
 공통: -session F (기본: 환경 변수 MANACLI_SESSION_FILE, 없으면 사용자 설정 폴더의 manaboard/cli-session.json)
 `
@@ -246,12 +248,13 @@ func (c *cmd) run(args []string) error {
 		}
 		return c.getJSON("/api/v1/admin/grants", url.Values{"gobj": {*obj}, "gwho": {*who}})
 	case "grant":
-		c.flags()
+		fs := c.flags()
+		deny := fs.String("deny", "", "차단 비트(r, w, x 조합)")
 		pos, err := c.parse(args, 3)
 		if err != nil {
 			return err
 		}
-		return c.postJSON("/api/v1/admin/grant", nil, map[string]any{"who": pos[0], "obj": pos[1], "perm": pos[2]})
+		return c.postJSON("/api/v1/admin/grant", nil, map[string]any{"who": pos[0], "obj": pos[1], "perm": pos[2], "deny": *deny})
 	}
 	return usagef("알 수 없는 명령 %q", c.name)
 }

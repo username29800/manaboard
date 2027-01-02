@@ -227,6 +227,7 @@ func Open(cfg Config, passphrase []byte) (*App, error) {
 	}
 	a.Accounts.AttachSink(a.Journal)
 	a.Policy.AttachSink(a.Journal)
+	a.Policy.AttachParents(a.parentsOf) // 그룹형 문서의 권한 상속
 	a.Keys.AttachSink(a.Journal)
 	a.Docs.AttachSink(a.Journal)
 	a.Notify.AttachSink(a.Journal)
@@ -394,7 +395,7 @@ func (a *App) audit(e audit.Entry) {
 
 // can 은 사용자의 객체 권한.
 func (a *App) can(user string, obj acl.Object, p acl.Perm) bool {
-	return user != "" && a.Policy.Effective(acl.User(user), obj).Has(p)
+	return user != "" && a.Policy.Effective(user, obj).Has(p)
 }
 
 // ErrDenied 는 권한 없음.

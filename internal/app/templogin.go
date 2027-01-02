@@ -103,7 +103,7 @@ func (a *App) ViewDocAs(c Client, w Who, id string, rev int, sub string) (*Page,
 	if err != nil || !w.ReadOnly {
 		return p, err
 	}
-	p.CanEdit, p.CanPost, p.CanPurge, p.CanManage = false, false, false, false
+	p.CanEdit, p.CanPost, p.CanPurge, p.CanManage, p.CanPerms = false, false, false, false, false
 	return p, nil
 }
 

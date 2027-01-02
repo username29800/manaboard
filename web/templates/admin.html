@@ -103,16 +103,34 @@
 
 {{if .Grants.Visible}}
 <section class="mb-panel" id="h-grants" aria-labelledby="s4">
-  <h2 id="s4">{{template "i" "t-acl"}}권한</h2>
-  <p class="mb-muted">주체: <code>user:아이디</code> 또는 <code>doc:문서ID</code> (<code>*</code> = 전체). 객체: 문서 ID, <code>user:아이디</code>, <code>system:acl</code>, <code>system:create</code>(문서 생성 권한), <code>system:create-board</code>(게시판 생성 권한 — <code>user:아이디</code>에게 하나씩만, 문서 생성 권한도 필요) 등. 단락은 <code>#단락ID</code>. 문서 안의 실효 권한 = 문서의 권한 ∧ 열람자의 권한.</p>
+  <h2 id="s4">{{template "i" "t-acl"}}{{t "perm.title"}}</h2>
+  <p class="mb-muted">{{t "perm.intro"}}</p>
+  <ul class="mb-muted mb-compact-list">
+    <li>{{t "perm.help.subject"}}</li>
+    <li>{{t "perm.help.object"}}</li>
+    <li>{{t "perm.help.eval"}}</li>
+  </ul>
   {{if .Grants.Writable}}
-  <form method="post" action="/admin/grant" class="mb-form mb-row">
-    <label>주체 <input name="who" required placeholder="user:alice"></label>
-    <label>객체 <input name="obj" required placeholder="문서ID#단락"></label>
-    <label><input type="checkbox" name="r" value="1"> r</label>
-    <label><input type="checkbox" name="w" value="1"> w</label>
-    <label><input type="checkbox" name="x" value="1"> x</label>
-    <button type="submit">설정</button>
+  <form method="post" action="/admin/grant" class="mb-form">
+    <div class="mb-row">
+      <label>{{t "perm.subject"}} <input name="who" required maxlength="80" placeholder="pgroup:editors"></label>
+      <fieldset class="mb-filter-bits"><legend>{{t "perm.allow"}}</legend>
+        <label><input type="checkbox" name="r" value="1"> r</label>
+        <label><input type="checkbox" name="w" value="1"> w</label>
+        <label><input type="checkbox" name="x" value="1"> x</label>
+      </fieldset>
+      <fieldset class="mb-filter-bits"><legend>{{t "perm.deny"}}</legend>
+        <label><input type="checkbox" name="dr" value="1"> r</label>
+        <label><input type="checkbox" name="dw" value="1"> w</label>
+        <label><input type="checkbox" name="dx" value="1"> x</label>
+      </fieldset>
+    </div>
+    <label>{{t "perm.targets"}} <textarea name="obj" rows="3" required placeholder="{{t "perm.targets.ph"}}"></textarea></label>
+    <small class="mb-muted">{{t "perm.targets.help"}}</small>
+    <div class="mb-row">
+      <button type="submit" name="op" value="set">{{t "perm.set"}}</button>
+      <button type="submit" name="op" value="clear" class="mb-danger">{{t "perm.clear"}}</button>
+    </div>
   </form>
   {{end}}
   <form method="get" action="/w/system:acl#h-grants" class="mb-row mb-filter" role="search" aria-label="{{t "admin.f.grants"}}">
@@ -124,10 +142,16 @@
       <option value="doc"{{if eq .GrantF.Scope "doc"}} selected{{end}}>{{t "admin.f.scope.doc"}}</option>
       <option value="section"{{if eq .GrantF.Scope "section"}} selected{{end}}>{{t "admin.f.scope.section"}}</option>
     </select></label>
+    <label>{{t "perm.source"}} <select name="gsrc">
+      <option value="">{{t "admin.f.all"}}</option>
+      <option value="direct"{{if eq .GrantF.Source "direct"}} selected{{end}}>{{t "perm.source.direct"}}</option>
+      <option value="rendered"{{if eq .GrantF.Source "rendered"}} selected{{end}}>{{t "perm.source.rendered"}}</option>
+    </select></label>
     <fieldset class="mb-filter-bits"><legend>{{t "admin.f.perm"}}</legend>
       <label><input type="checkbox" name="gr" value="1"{{if .GrantF.R}} checked{{end}}> r</label>
       <label><input type="checkbox" name="gw" value="1"{{if .GrantF.W}} checked{{end}}> w</label>
       <label><input type="checkbox" name="gx" value="1"{{if .GrantF.X}} checked{{end}}> x</label>
+      <label><input type="checkbox" name="gd" value="1"{{if .GrantF.Deny}} checked{{end}}> {{t "perm.hasdeny"}}</label>
     </fieldset>
     <button type="submit">{{template "i" "search"}}{{t "admin.f.apply"}}</button>
     {{if .GrantF.Active}}<a href="/w/system:acl#h-grants">{{t "admin.f.reset"}}</a>{{end}}
@@ -135,14 +159,114 @@
   {{if .GrantF.Active}}<p class="mb-muted">{{t "admin.f.count"}} {{len .Grants.Items}}{{if .GrMore}}+{{.GrMore}}{{end}}</p>{{end}}
   <div class="mb-scroll">
   <table>
-    <thead><tr><th>객체</th><th>단락</th><th>주체</th><th>권한</th></tr></thead>
-    <tbody>{{range .Grants.Items}}<tr><td>{{.Obj.Doc}}</td><td>{{.Obj.Section}}</td><td>{{principal .Who}}</td><td><code>{{.Perm}}</code></td></tr>{{else}}<tr><td colspan="4" class="mb-muted">{{t "admin.f.none"}}</td></tr>{{end}}</tbody>
+    <thead><tr><th>{{t "perm.col.obj"}}</th><th>{{t "perm.col.section"}}</th><th>{{t "perm.subject"}}</th><th>{{t "perm.allow"}}</th><th>{{t "perm.deny"}}</th><th>{{t "perm.source"}}</th><th></th></tr></thead>
+    <tbody>{{range .Grants.Items}}<tr>
+      <td>{{if eq .Obj.Doc "*"}}{{t "perm.alldocs"}}{{else}}{{.Obj.Doc}}{{end}}</td><td>{{.Obj.Section}}</td><td>{{subject .Subject}}</td>
+      <td><code>{{.Bits.Allow}}</code></td><td>{{if .Bits.Deny}}<code>{{.Bits.Deny}}</code>{{end}}</td>
+      <td>{{if eq .Source ""}}{{t "perm.source.direct"}}{{else}}{{t "perm.source.rendered"}}{{end}}</td>
+      <td>{{if and $.Admin.Grants.Writable (eq .Source "")}}<form method="post" action="/admin/grant" class="mb-inline"><input type="hidden" name="who" value="{{.Subject}}"><input type="hidden" name="obj" value="{{.Obj}}"><button type="submit" name="op" value="clear" class="mb-danger">{{t "perm.remove"}}</button></form>{{end}}</td>
+    </tr>{{else}}<tr><td colspan="7" class="mb-muted">{{t "admin.f.none"}}</td></tr>{{end}}</tbody>
   </table>
   </div>
-  {{if .GrMore}}<p class="mb-muted">권한 {{.GrMore}}개 더 있습니다. 조건을 좁혀 주세요.</p>{{end}}
-  <p class="mb-muted">관리자(모든 권한): {{range .Admins}}{{.}} {{end}}</p>
+  {{if .GrMore}}<p class="mb-muted">{{t "perm.more"}} {{.GrMore}}</p>{{end}}
+  <p class="mb-muted">{{t "perm.admins"}} {{range .Admins}}{{.}} {{end}}</p>
 </section>
 {{end}}
+
+{{if .Structure.Visible}}{{with .Structure.Items}}
+<section class="mb-panel" id="h-structure" aria-labelledby="s7">
+  <h2 id="s7">{{template "i" "user"}}{{t "struct.title"}}</h2>
+  <p class="mb-muted">{{t "struct.intro"}}</p>
+
+  <h3>{{t "struct.users"}}</h3>
+  <div class="mb-scroll"><table>
+    <thead><tr><th>ID</th><th>{{t "struct.docmanager"}}</th><th>{{t "struct.ugroups"}}</th><th>{{t "struct.presets"}}</th></tr></thead>
+    <tbody>{{range $id, $a := .Users}}<tr><td>{{$id}}</td><td>{{if $a.DocManager}}✓{{end}}</td><td>{{range $a.UserGroups}}{{.}} {{end}}</td><td>{{range $a.Presets}}{{.}} {{end}}</td></tr>{{else}}<tr><td colspan="4" class="mb-muted">{{t "struct.none"}}</td></tr>{{end}}</tbody>
+  </table></div>
+  {{if $.Admin.Structure.Writable}}
+  <form method="post" action="/admin/structure" class="mb-form mb-row">
+    <input type="hidden" name="kind" value="user">
+    <label>ID <input name="id" required maxlength="32" placeholder="alice"></label>
+    <label><input type="checkbox" name="docmanager" value="1"> {{t "struct.docmanager"}}</label>
+    <label>{{t "struct.ugroups"}} <input name="ugroups" maxlength="2000" placeholder="dev, writers"></label>
+    <label>{{t "struct.presets"}} <input name="presets" maxlength="2000" placeholder="readers"></label>
+    <button type="submit">{{t "struct.save"}}</button>
+  </form>
+  <small class="mb-muted">{{t "struct.users.help"}}</small>
+  {{end}}
+
+  <h3>{{t "struct.ugroup"}}</h3>
+  <div class="mb-scroll"><table>
+    <thead><tr><th>ID</th><th>{{t "struct.titlecol"}}</th><th>{{t "struct.includes"}}</th><th></th></tr></thead>
+    <tbody><tr><td>all</td><td>{{t "struct.allusers"}}</td><td></td><td></td></tr>
+    {{range .UserGroups}}<tr><td>{{.ID}}</td><td>{{.Title}}</td><td>{{range .Includes}}{{.}} {{end}}</td>
+      <td>{{if $.Admin.Structure.Writable}}<form method="post" action="/admin/structure" class="mb-inline mb-confirm" data-confirm="{{t "struct.delete.confirm"}}"><input type="hidden" name="kind" value="ugroup"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="op" value="delete" class="mb-danger">{{t "perm.remove"}}</button></form>{{end}}</td></tr>{{end}}</tbody>
+  </table></div>
+  {{if $.Admin.Structure.Writable}}
+  <form method="post" action="/admin/structure" class="mb-form mb-row">
+    <input type="hidden" name="kind" value="ugroup">
+    <label>ID <input name="id" required maxlength="32" placeholder="dev"></label>
+    <label>{{t "struct.titlecol"}} <input name="title" maxlength="100"></label>
+    <label>{{t "struct.includes"}} <input name="includes" maxlength="2000" placeholder="backend, frontend"></label>
+    <button type="submit" name="op" value="put">{{t "struct.save"}}</button>
+  </form>
+  {{end}}
+
+  <h3>{{t "struct.dgroup"}}</h3>
+  <div class="mb-scroll"><table>
+    <thead><tr><th>ID</th><th>{{t "struct.titlecol"}}</th><th>{{t "struct.docs"}}</th><th>{{t "struct.includes"}}</th><th></th></tr></thead>
+    <tbody><tr><td>all</td><td>{{t "struct.alldocs"}}</td><td></td><td></td><td></td></tr>
+    {{range .DocGroups}}<tr><td>{{.ID}}</td><td>{{.Title}}</td><td>{{range .Docs}}{{.}} {{end}}</td><td>{{range .Includes}}{{.}} {{end}}</td>
+      <td>{{if $.Admin.Structure.Writable}}<form method="post" action="/admin/structure" class="mb-inline mb-confirm" data-confirm="{{t "struct.delete.confirm"}}"><input type="hidden" name="kind" value="dgroup"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="op" value="delete" class="mb-danger">{{t "perm.remove"}}</button></form>{{end}}</td></tr>{{end}}</tbody>
+  </table></div>
+  {{if $.Admin.Structure.Writable}}
+  <form method="post" action="/admin/structure" class="mb-form">
+    <input type="hidden" name="kind" value="dgroup">
+    <div class="mb-row">
+      <label>ID <input name="id" required maxlength="32" placeholder="manuals"></label>
+      <label>{{t "struct.titlecol"}} <input name="title" maxlength="100"></label>
+      <label>{{t "struct.includes"}} <input name="includes" maxlength="2000"></label>
+    </div>
+    <label>{{t "struct.docs"}} <textarea name="docs" rows="2" placeholder="{{t "struct.docs.ph"}}"></textarea></label>
+    <button type="submit" name="op" value="put">{{t "struct.save"}}</button>
+  </form>
+  {{end}}
+
+  <h3>{{t "struct.preset"}}</h3>
+  <div class="mb-scroll"><table>
+    <thead><tr><th>ID</th><th>{{t "struct.kindcol"}}</th><th>{{t "struct.titlecol"}}</th><th>{{t "struct.ugroups"}}</th><th>{{t "struct.scope"}}</th><th>{{t "perm.allow"}}</th><th>{{t "perm.deny"}}</th><th></th></tr></thead>
+    <tbody>{{range .Presets}}<tr><td>{{.ID}}</td><td>{{if .PermGroup}}{{t "struct.permgroup"}}{{else}}{{t "struct.preset1"}}{{end}}</td><td>{{.Title}}</td><td>{{range .UserGroups}}{{.}} {{end}}</td>
+      <td>{{range .Docs}}{{.}} {{end}}{{range .DocGroups}}dgroup:{{.}} {{end}}</td><td><code>{{.Allow}}</code></td><td>{{if .Deny}}<code>{{.Deny}}</code>{{end}}</td>
+      <td>{{if $.Admin.Structure.Writable}}<form method="post" action="/admin/structure" class="mb-inline mb-confirm" data-confirm="{{t "struct.delete.confirm"}}"><input type="hidden" name="kind" value="preset"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="op" value="delete" class="mb-danger">{{t "perm.remove"}}</button></form>{{end}}</td></tr>
+    {{else}}<tr><td colspan="8" class="mb-muted">{{t "struct.none"}}</td></tr>{{end}}</tbody>
+  </table></div>
+  {{if $.Admin.Structure.Writable}}
+  <form method="post" action="/admin/structure" class="mb-form">
+    <input type="hidden" name="kind" value="preset">
+    <div class="mb-row">
+      <label>ID <input name="id" required maxlength="32" placeholder="readers"></label>
+      <label>{{t "struct.titlecol"}} <input name="title" maxlength="100"></label>
+      <label><input type="checkbox" name="permgroup" value="1"> {{t "struct.permgroup"}}</label>
+      <label>{{t "struct.ugroups"}} <input name="ugroups" maxlength="2000"></label>
+    </div>
+    <div class="mb-row">
+      <label>{{t "struct.dgroups"}} <input name="dgroups" maxlength="2000" placeholder="manuals, all"></label>
+      <fieldset class="mb-filter-bits"><legend>{{t "perm.allow"}}</legend>
+        <label><input type="checkbox" name="r" value="1"> r</label><label><input type="checkbox" name="w" value="1"> w</label><label><input type="checkbox" name="x" value="1"> x</label>
+      </fieldset>
+      <fieldset class="mb-filter-bits"><legend>{{t "perm.deny"}}</legend>
+        <label><input type="checkbox" name="dr" value="1"> r</label><label><input type="checkbox" name="dw" value="1"> w</label><label><input type="checkbox" name="dx" value="1"> x</label>
+      </fieldset>
+    </div>
+    <label>{{t "struct.docs"}} <textarea name="docs" rows="2" placeholder="{{t "struct.docs.ph"}}"></textarea></label>
+    <small class="mb-muted">{{t "struct.preset.help"}}</small>
+    <button type="submit" name="op" value="put">{{t "struct.save"}}</button>
+  </form>
+  {{end}}
+
+  {{if .Inheriting}}<p class="mb-muted">{{t "struct.inheriting"}} {{range .Inheriting}}<a href="{{dochref .}}?action=perms">{{.}}</a> {{end}}</p>{{end}}
+</section>
+{{end}}{{end}}
 
 {{if .Tags.Visible}}
 <section class="mb-panel" id="h-tag-requests" aria-labelledby="s5">

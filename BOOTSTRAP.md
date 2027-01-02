@@ -121,7 +121,7 @@ systemctl daemon-reload && systemctl enable --now manaboard
 
 1. **로그인:** alice 가 `https://<origin>/login` 에서 키 파일로 로그인되는지 확인한다.
 2. **두 번째 관리자:** 가입 신청을 받아 승인한다(`signup = invite` 이면 초대 코드로).
-3. **권한 정책:** 관리 화면에서 문서 생성 권한(`system:create`)과 게시판 생성 권한(`system:create-board`)을 누구에게 줄지 정한다. 관리자 매뉴얼의 첫날 체크리스트를 따른다.
+3. **권한 정책:** 관리 화면에서 문서 생성 권한(`system:virtual#create`)과 게시판 생성 권한(`system:virtual#create-board`)을 누구에게 줄지 정하고, **권한 구조**에서 사용자 그룹·권한 그룹과 문서 관리자를 정한다. 관리자 매뉴얼의 첫날 체크리스트를 따른다.
 4. **무결성 검사:** 서버를 잠시 멈췄을 때 `manactl verify -data /var/lib/manaboard` 로 전체를 검사할 수 있다.
 5. **백업 확인:** 첫 자동 백업이 생기면 `manactl verify-backup -from <백업> -keyring <키링 사본>` 으로 복원할 수 있는지 확인한다.
 6. **모니터링:** `metrics-addr`(루프백 전용)를 켜고 다음 지표에 경보를 건다.

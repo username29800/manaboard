@@ -79,10 +79,11 @@ type Grant struct {
 	Obj, Perm string
 }
 
-// Roles 는 보조 관리자 역할. -admin 관리자와 달리 ACL 로 준 권한만 가진다.
-// system:acl 에 w 가 있어야 단락 쓰기가 되므로(단락 권한 = 문서 권한 ∧ 단락 권한) 문서에는 rwx 를 주고,
-// 맡기지 않는 단락은 명시적으로 낮춘다(x 만 = 숨김, rx = 읽기만). 단락 부여가 없으면 문서 권한을 그대로
-// 따르기 때문이다. 권한 부여 단락에 w 가 없으면 권한을 줄 수 없다(app.Grant).
+// Roles 는 보조 관리자 역할. -admin 관리자와 달리 규칙으로 받은 권한만 가진다.
+// ACL 시스템 데이터(system:acl)의 단락 쓰기에는 문서 전체 W 가 필요하므로(단락 권한 = 문서 권한 ∧ 단락 권한)
+// 문서에는 rwx 를 주고, 맡기지 않는 단락은 명시적으로 낮춘다(x 만 = 숨김, rx = 읽기만). 단락 규칙이 없으면 문서
+// 권한을 그대로 따르기 때문이다. 문서가 아닌 객체(사용자, 문서 만들기, 권한 구조)는 가상 문서 system:virtual 의
+// 단락이다. 규칙을 바꾸려면 권한 단락(grants) W, 권한 구조를 바꾸려면 해당 가상 문서 단락 W 가 필요하다.
 var Roles = []Role{
 	{
 		Name: "가입 승인 담당",
@@ -93,39 +94,45 @@ var Roles = []Role{
 			{"system:acl#" + app.SecUsers, "rx"},
 			{"system:acl#" + app.SecDocuments, "x"},
 			{"system:acl#" + app.SecGrants, "x"},
+			{"system:acl#" + app.SecStructure, "x"},
 			{"system:acl#" + app.SecTags, "x"},
 			{"system:acl#" + app.SecAudit, "x"},
 		},
 	},
 	{
 		Name: "운영 관리자(권한 부여 제외)",
-		Desc: "가입·사용자(정지·복구)·문서(휴지통 파기)·태그 요청 관리, 감사 기록 읽기, 문서 생성. 권한 목록은 읽기만",
+		Desc: "가입·사용자(정지·복구)·문서(휴지통 파기)·태그 요청 관리, 감사 기록 읽기, 문서 생성. 권한 목록·권한 구조는 읽기만",
 		Grants: []Grant{
 			{"system:acl", "rwx"},
 			{"system:acl#" + app.SecNewAccounts, "rwx"},
 			{"system:acl#" + app.SecUsers, "rwx"},
-			{"user:*", "rwx"},
+			{"system:virtual#user:*", "rwx"},
 			{"system:acl#" + app.SecDocuments, "rwx"},
 			{"system:acl#" + app.SecTags, "rwx"},
 			{"system:acl#" + app.SecAudit, "rx"},
 			{"system:acl#" + app.SecGrants, "rx"},
-			{"system:create", "rwx"},
+			{"system:acl#" + app.SecStructure, "rx"},
+			{"system:virtual#create", "rwx"},
 		},
 	},
 	{
 		Name: "전체 위임(권한 부여 포함)",
-		Desc: "관리 화면의 모든 단락 + 권한 부여 + 문서·게시판 생성. 자기가 가진 범위 안에서 남에게 권한을 줄 수 있다",
+		Desc: "관리 화면의 모든 단락 + 문서 규칙 설정 + 권한 구조(그룹·프리셋) 관리 + 문서·게시판 생성. 자기가 가진 범위 안에서만 남에게 권한을 줄 수 있다",
 		Grants: []Grant{
 			{"system:acl", "rwx"},
 			{"system:acl#" + app.SecNewAccounts, "rwx"},
 			{"system:acl#" + app.SecUsers, "rwx"},
-			{"user:*", "rwx"},
+			{"system:virtual#user:*", "rwx"},
 			{"system:acl#" + app.SecDocuments, "rwx"},
 			{"system:acl#" + app.SecTags, "rwx"},
 			{"system:acl#" + app.SecAudit, "rwx"},
 			{"system:acl#" + app.SecGrants, "rwx"},
-			{"system:create", "rwx"},
-			{"system:create-board", "rwx"},
+			{"system:acl#" + app.SecStructure, "rwx"},
+			{"system:virtual#ugroup:*", "rwx"},
+			{"system:virtual#dgroup:*", "rwx"},
+			{"system:virtual#preset:*", "rwx"},
+			{"system:virtual#create", "rwx"},
+			{"system:virtual#create-board", "rwx"},
 		},
 	},
 }

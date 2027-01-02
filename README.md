@@ -29,9 +29,9 @@ Windows에서는 `scripts/dev.ps1`, Linux와 macOS에서는 `scripts/dev.sh`를 
 
 브라우저에서 열려면 `dev-data/dev-cert.pem`을 이 PC의 신뢰할 수 있는 루트로 등록해야 한다(개발 PC 한정). 인증서를 등록하지 않고 화면만 보려면 `./scripts/dev.ps1 run -http`로 `http://localhost:8080`에 띄운다(루프백 전용 개발 모드, TLS 없음). 키 파일 패스프레이즈는 `dev-data/dev.passphrase`의 내용이다.
 
-처음 쓸 때의 권한: 관리자는 모든 권한을 가진다. 다른 사용자에게는 관리 화면(`/w/system:acl`)의 "권한" 단락에서 권한을 부여한다. 예를 들면 다음과 같다.
-- `user:*` → `system:create`에 `w`: 모두 문서 생성 가능
-- `user:*` → `*`에 `rx`: 모두 모든 문서 열람
+처음 쓸 때의 권한: 관리자는 모든 권한을 가진다. 권한은 문서가 가진 규칙이다(문서 중심 모델). 관리 화면(`/w/system:acl`)의 "권한" 단락에서 규칙을, "권한 구조" 단락에서 사용자 그룹·문서 그룹·프리셋을 관리한다. 예를 들면 다음과 같다.
+- 주체 `ugroup:all`, 대상 `system:virtual#create` 에 허용 `w`: 모두 문서 생성 가능
+- 프리셋(사용자 그룹 `all`, 문서 그룹 `all`, 허용 `rx`): 모두 모든 문서 열람
 
 ## 작업 목록
 

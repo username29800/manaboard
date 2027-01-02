@@ -24,13 +24,14 @@ const (
 	SecGrants      = "grants"
 	SecAudit       = "audit"
 	SecTags        = "tag-requests"
+	SecStructure   = "structure" // 사용자 특성·사용자 그룹·문서 그룹·권한 프리셋(그룹)
 )
 
 // Sec 은 ACL 시스템 문서 단락 객체.
 func Sec(id string) acl.Object { return acl.Object{Doc: acl.SystemACLDoc, Section: id} }
 
-// UserObject 는 사용자를 권한 대상으로 다룰 때의 객체("user:<id>").
-func UserObject(id string) acl.Object { return acl.Object{Doc: "user:" + id} }
+// UserObject 는 사용자 객체(가상 문서의 user:<id> 단락).
+func UserObject(id string) acl.Object { return acl.UserObject(id) }
 
 var (
 	ErrRateLimited  = errors.New("app: too many attempts, try again later")
@@ -402,7 +403,7 @@ func (a *App) deleteAccount(c Client, actor, id string) error {
 	err := a.Accounts.Delete(id, actor)
 	if err == nil {
 		a.Sessions.RevokeUser(id)
-		err = errors.Join(a.Policy.RevokeAllFor(actor, acl.User(id)), a.Notify.DeleteUser(id))
+		err = errors.Join(a.Policy.ForgetUser(actor, id), a.Notify.DeleteUser(id))
 	}
 	a.audit(audit.Entry{Actor: actor, Action: "account.delete", Target: id, Result: result(err), Net: c.net()})
 	return err
@@ -466,27 +467,6 @@ func (a *App) AdminAccount(c Client, actor, op, id string) error {
 	}
 	a.audit(audit.Entry{Actor: actor, Action: "account." + op, Target: id, Result: result(err), Net: c.net()})
 	return err
-}
-
-// Grant 는 권한을 설정한다(권한 부여 단락 쓰기 + 자기 권한 범위 내).
-func (a *App) Grant(c Client, actor string, who acl.Principal, obj acl.Object, perm acl.Perm) error {
-	if !a.can(actor, Sec(SecGrants), acl.Write) {
-		return ErrDenied
-	}
-	if obj.Doc == BoardCreateObject.Doc && (obj.Section != "" || who.Kind != acl.UserPrincipal || who.ID == acl.Wildcard) {
-		return ErrBoardGrant // 게시판 생성 권한은 사용자에게 하나씩만 준다
-	}
-	err := a.Policy.Grant(actor, who, obj, perm)
-	a.audit(audit.Entry{Actor: actor, Action: "acl.set", Target: who.ID + "→" + obj.Doc + "#" + obj.Section, Detail: perm.String(), Result: result(err), Net: c.net()})
-	return err
-}
-
-// Grants 는 권한 목록(권한 부여 단락 읽기 필요).
-func (a *App) Grants(actor string) ([]acl.GrantEntry, error) {
-	if !a.can(actor, Sec(SecGrants), acl.Read) {
-		return nil, ErrDenied
-	}
-	return a.Policy.AllGrants(), nil
 }
 
 // AuditQuery 는 감사 기록 조회(감사 단락 읽기 필요). 조회 행위 자체도 기록한다.

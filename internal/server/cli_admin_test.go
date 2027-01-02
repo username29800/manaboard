@@ -85,7 +85,7 @@ func TestManacliAdmin(t *testing.T) {
 		t.Fatalf("invite code %q", inv.Code)
 	}
 	run(boss, 0, "grant", "user:carol", "system:acl#new-accounts", "rx")
-	if g := run(boss, 0, "grants", "-who", "user:carol"); !strings.Contains(g, `"section": "new-accounts"`) || !strings.Contains(g, `"perm": "r-x"`) {
+	if g := run(boss, 0, "grants", "-who", "user:carol"); !strings.Contains(g, `"section": "new-accounts"`) || !strings.Contains(g, `"allow": "r-x"`) {
 		t.Fatal(g)
 	}
 	run(boss, 0, "grant", "user:carol", "system:acl#new-accounts", "-") // 지우기
@@ -93,6 +93,11 @@ func TestManacliAdmin(t *testing.T) {
 		t.Fatal("grant not removed:", g)
 	}
 	run(boss, 1, "grant", "user:carol", "문서", "rwz") // 잘못된 권한 문자열
+	// 차단 비트
+	run(boss, 0, "grant", "user:carol", "system:acl#audit", "-", "-deny", "r")
+	if g := run(boss, 0, "grants", "-who", "user:carol"); !strings.Contains(g, `"deny": "r--"`) {
+		t.Fatal(g)
+	}
 	run(boss, 0, "suspend", "carol")
 	run(boss, 0, "reinstate", "carol")
 

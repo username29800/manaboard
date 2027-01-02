@@ -36,6 +36,7 @@
   {{if and .Info.Type.IsBoard .CanPost}}<a class="mb-primary" href="{{dochref .Info.ID}}?action=write">{{template "i" "plus"}}{{t "board.write"}}</a>{{end}}
   {{if .CanEdit}}<a{{if not .Info.Type.IsBoard}} class="mb-primary"{{end}} href="{{dochref .Info.ID}}?action=edit">{{template "i" "edit"}}{{if .Info.Type.IsThread}}헤드 편집{{else if .Info.Type.IsBoard}}{{t "board.edithead"}}{{else}}편집{{end}}</a>{{end}}
   <a href="{{dochref .Info.ID}}?action=history">{{template "i" "history"}}역사 (r{{.Info.Rev}})</a>
+  {{if .CanPerms}}<a href="{{dochref .Info.ID}}?action=perms">{{template "i" "t-acl"}}{{t "perm.doc.link"}}</a>{{end}}
   {{if not $.ReadOnly}}<form method="post" action="{{dochref .Info.ID}}?action={{if .Watching}}unwatch{{else}}watch{{end}}" class="mb-inline"><button type="submit" aria-pressed="{{if .Watching}}true{{else}}false{{end}}">{{template "i" "eye"}}{{if .Watching}}주시 중{{else}}주시{{end}}</button></form>{{end}}
   {{if .Sub}}<a href="{{dochref .Info.ID}}">{{template "i" "back"}}원본 스레드로</a>{{end}}
   {{if .Info.Rev}}{{if gt .Info.Rev 1}}<a href="{{dochref .Info.ID}}?action=diff">{{template "i" "diff"}}마지막 변경 보기</a>{{end}}{{end}}

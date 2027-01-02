@@ -19,10 +19,11 @@ import (
 //     글은 보통 문서(type 1~3)이므로 고치기·역사·비교·휴지통·권한이 문서와 같다.
 //   - 게시판에 글을 쓰려면(새 글이든, 있는 문서를 게시판으로 옮기든) 게시판 W 가 필요하다. 주 분류(type 4)는
 //     참조(X)만으로 넣을 수 있지만, 게시판은 관리자가 누가 쓸 수 있는지 정하는 곳이기 때문이다.
-//     게시판 글쓰기는 새 문서를 만들므로 문서 생성 권한(system:create)은 묻지 않지만 저장 용량 한도는 적용한다.
-//   - 게시판을 만드는 것은 ACL 시스템 데이터처럼 관리자와 명시적으로 허용된 사용자만 한다: 문서 생성 권한에 더해
-//     객체 system:create-board 에 대한 W 가 그 사용자 자신에게 직접 부여되어 있어야 한다. 와일드카드 주체(*)로 준
-//     권한은 인정하지 않고, 그런 부여 자체를 거절한다(Grant). system: 객체에는 와일드카드 객체도 적용되지 않는다.
+//     게시판 글쓰기는 새 문서를 만들므로 문서 생성 권한(가상 문서 create 단락)은 묻지 않지만 저장 용량 한도는 적용한다.
+//     새 글에는 보통 문서처럼 쓴 사람·문서 관리자 규칙이 붙는다. 게시판의 권한을 글에 그대로 주려면 게시판의
+//     권한 상속을 켠다.
+//   - 게시판을 만드는 것은 관리자와 명시적으로 허용된 사용자만 한다: 문서 생성 권한에 더해 가상 문서 create-board
+//     단락의 W 가 그 사용자 자신에게 직접 걸려 있어야 한다. 그 단락에는 사용자 주체의 규칙만 걸 수 있다(SetRule).
 //   - 게시판 목록에는 열람자가 읽을(R) 수 있는 글만 나온다(제목·작성자를 보여 주므로 참조 권한으로는 부족).
 
 // BoardPageSizes 는 게시판 한 쪽에 보일 수 있는 글 수. 목록 밖의 값은 BoardPageSize 가 기본값으로 바꾼다.
@@ -34,19 +35,14 @@ const DefaultBoardPageSize = 20
 // MaxPostTitle 은 게시판 글 제목의 최대 바이트 수.
 const MaxPostTitle = 200
 
-// BoardCreateObject 는 "게시판을 만들 수 있는 권한"의 객체. 관리자가 사용자에게 하나씩 W 를 준다.
-var BoardCreateObject = acl.Object{Doc: "system:create-board"}
-
-// ErrBoardGrant 는 게시판 생성 권한을 사용자 한 사람이 아닌 주체(*, 문서)에게 주려 할 때.
-var ErrBoardGrant = errors.New("app: board creation can only be granted to individual users (user:ID)")
-
-// CanCreateBoard 는 게시판을 만들 수 있는지: 관리자이거나, 문서 생성 권한이 있고 system:create-board 의 W 를
-// 사용자 자신이 직접 받았을 때.
+// CanCreateBoard 는 게시판을 만들 수 있는지: 관리자이거나, 문서 생성 권한이 있고 가상 문서 create-board 단락의
+// W 를 사용자 자신이 직접 받았을 때(그 단락에는 사용자 주체의 규칙만 걸 수 있다).
 func (a *App) CanCreateBoard(user string) bool {
 	if a.Policy.IsAdmin(user) {
 		return true
 	}
-	return a.can(user, CreateObject, acl.Write) && a.Policy.Grants(acl.User(user))[BoardCreateObject].Has(acl.Write)
+	return a.can(user, CreateObject, acl.Write) && a.Policy.Rule(BoardCreateObject, acl.UserSubject(user)).Allow.Has(acl.Write) &&
+		a.can(user, BoardCreateObject, acl.Write)
 }
 
 // CanCreateBoardAs 는 CanCreateBoard 에 세션 범위를 반영한다(읽기 전용이면 늘 거짓).
@@ -224,7 +220,7 @@ func (a *App) PostToBoard(c Client, actor, board string, req BoardPostRequest) (
 		}
 	}
 	if err == nil {
-		err = a.Policy.SystemSet("system:owner", acl.User(actor), acl.Object{Doc: id}, acl.All)
+		err = a.newDocRules(actor, id)
 	}
 	a.audit(audit.Entry{Actor: actor, Action: "board.post", Target: id, Detail: board + " " + req.Type.String(), Result: result(err), Net: c.net()})
 	if err != nil {

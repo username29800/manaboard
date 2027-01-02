@@ -116,11 +116,11 @@ func New(a *app.App, cfg Config) (*Server, error) {
 			}
 			return ""
 		},
-		"join":      strings.Join,
-		"pair":      func(a, b any) any { return struct{ A, B any }{a, b} },
-		"principal": principalString,
-		"add":       func(a, b int) int { return a + b },
-		"sub":       func(a, b int) int { return a - b },
+		"join":    strings.Join,
+		"pair":    func(a, b any) any { return struct{ A, B any }{a, b} },
+		"subject": app.SubjectLabel,
+		"add":     func(a, b int) int { return a + b },
+		"sub":     func(a, b int) int { return a - b },
 	}
 	for _, lang := range i18n.Languages {
 		funcs["t"] = func(key string, args ...any) string { return i18n.T(lang, key, args...) }
@@ -144,13 +144,6 @@ func humanBytes(n int64) string {
 		return strconv.FormatFloat(float64(n)/(1<<10), 'f', 1, 64) + " KiB"
 	}
 	return strconv.FormatInt(n, 10) + " B"
-}
-
-func principalString(p acl.Principal) string {
-	if p.Kind == acl.DocPrincipal {
-		return "doc:" + p.ID
-	}
-	return "user:" + p.ID
 }
 
 // Handler 는 전체 HTTP 핸들러를 만든다.
@@ -203,6 +196,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/preview", s.full(s.apiPreview))
 	mux.HandleFunc("POST /admin/account", s.full(s.adminAccount))
 	mux.HandleFunc("POST /admin/grant", s.full(s.adminGrant))
+	mux.HandleFunc("POST /admin/inherit", s.full(s.adminInherit))
+	mux.HandleFunc("POST /admin/structure", s.full(s.adminStructure))
 	mux.HandleFunc("POST /admin/tag", s.full(s.adminTag))
 	mux.HandleFunc("POST /admin/recovery", s.full(s.adminRecovery))
 	mux.HandleFunc("POST /admin/invite", s.full(s.adminInvite))
@@ -413,7 +408,8 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		var userErr bool
 		for _, e := range []error{app.ErrBadRequest, doc.ErrExists, doc.ErrDocID, doc.ErrFileName, doc.ErrTooLarge, doc.ErrWrongType,
 			doc.ErrBadTarget, doc.ErrBadTag, doc.ErrNotAuthor, doc.ErrBadSubject, doc.ErrTagImmutable, doc.ErrTagName, auth.ErrUserIDInvalid,
-			auth.ErrExists, auth.ErrTooManyKeys, auth.ErrBadState, auth.ErrKeyNotFound, auth.ErrSameAdmin, auth.ErrNoRequest, doc.ErrNotTrashed} {
+			auth.ErrExists, auth.ErrTooManyKeys, auth.ErrBadState, auth.ErrKeyNotFound, auth.ErrSameAdmin, auth.ErrNoRequest, doc.ErrNotTrashed, acl.ErrInvalid,
+			app.ErrOwnerRule, app.ErrScope, app.ErrNotGroupDoc, app.ErrUnknownGroup, app.ErrBoardGrant} {
 			userErr = userErr || errors.Is(err, e)
 		}
 		if userErr || strings.HasPrefix(err.Error(), "app: ") || strings.HasPrefix(err.Error(), "doc: ") || strings.HasPrefix(err.Error(), "passhash: ") {
@@ -456,6 +452,16 @@ func friendly(lang string, err error) string {
 		key = "err.badstate"
 	case errors.Is(err, app.ErrBoardGrant):
 		key = "err.boardgrant"
+	case errors.Is(err, app.ErrOwnerRule):
+		key = "err.ownerrule"
+	case errors.Is(err, app.ErrScope):
+		key = "err.scope"
+	case errors.Is(err, app.ErrNotGroupDoc):
+		key = "err.notgroupdoc"
+	case errors.Is(err, app.ErrUnknownGroup):
+		key = "err.unknowngroup"
+	case errors.Is(err, acl.ErrInvalid):
+		key = "err.invalidrule"
 	case errors.Is(err, app.ErrIntro):
 		key = "err.intro"
 	case errors.Is(err, app.ErrPinLimit):
