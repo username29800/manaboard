@@ -157,6 +157,7 @@ func TestWizardDev(t *testing.T) {
 		"",           // 잠금 파일 방식
 		"",           // 백업 비밀번호: 무작위
 		"bob",        // 다른 -admin
+		"",           // 실행 스크립트 만들기: 예
 		"",           // 서버 띄우기: 예
 		"",           // 보조 관리자 만들기: 예
 		"carol", "2", // ID, 운영 관리자
@@ -224,6 +225,8 @@ func TestWizardDev(t *testing.T) {
 		"",  // 기존 키 파일 쓰기: 예
 		"",  // 다른 -admin 없음
 		"",  // 설정 파일 새로 쓰기: 예
+		"",  // 실행 스크립트 만들기: 예
+		"",  // 이미 있는 스크립트 새로 쓰기: 예
 		"n", // 서버 띄우지 않음
 	)
 	if len(calls(f2, "manactl init")) != 0 || len(calls(f2, "manactl keygen")) != 0 || len(calls(f2, "manactl devcert")) != 0 {
@@ -254,6 +257,11 @@ func TestWizardProduction(t *testing.T) {
 		"2", "", // 패스프레이즈 방식, 무작위
 		"2", "alice-is-the-admin-here", "correct horse battery staple", // 아이디가 들어간 비밀번호는 거절
 		"carol, dave",
+		"",         // 실행 스크립트: 예
+		"",         // systemd 유닛: 예
+		"root", "", // 서비스 계정: root 는 거절, 기본 manaboard
+		"etc/manaboard.conf", "", // 상대 경로 거절, 기본값
+		"", // 봉인한 패스프레이즈 위치
 	)
 	conf, err := os.ReadFile(filepath.Join(root, "out", "manaboard.conf"))
 	must(t, err)
@@ -273,6 +281,17 @@ func TestWizardProduction(t *testing.T) {
 	if f.started || !strings.Contains(out, "인증서가 없어 서버를 띄울 수 없으므로") {
 		t.Fatalf("server step should be skipped without a certificate:\n%s", out)
 	}
+	unit, err := os.ReadFile(filepath.Join(root, "out", "manaboard.service"))
+	must(t, err)
+	for _, want := range []string{"\nUser=manaboard\n", "-config /etc/manaboard/manaboard.conf", "keyring-passphrase:/etc/manaboard/keyring-passphrase.cred",
+		"\nReadWritePaths=" + data + " " + filepath.Join(root, "backup") + "\n"} {
+		if !strings.Contains(string(unit), want) {
+			t.Errorf("unit lacks %q:\n%s", want, unit)
+		}
+	}
+	if sh, err := os.ReadFile(filepath.Join(root, "out", "start-manaboard.sh")); err != nil || !strings.Contains(string(sh), "exec \"$EXE\" -config") {
+		t.Fatalf("launch script: %v\n%s", err, sh)
+	}
 	if !strings.Contains(out, "systemd-creds") {
 		t.Fatal("production summary lacks the sealing step")
 	}
@@ -289,6 +308,7 @@ func TestWizardInviteAndEOF(t *testing.T) {
 		"", "",
 		"2", // invite
 		"alice", "", "", "",
+		"",               // 실행 스크립트 만들기: 예
 		"",               // 서버 띄우기
 		"", "carol", "1", // 보조 관리자: 가입 승인 담당
 		"", "", // 첫 확인: 다른 사람만 → 다시 확인

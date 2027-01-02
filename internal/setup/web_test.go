@@ -236,7 +236,8 @@ func TestWebWizard(t *testing.T) {
 		"", "",
 		"1",
 		"alice", "1", "1", "",
-		"no", // 서버 띄우지 않음
+		"yes", // 실행 스크립트
+		"no",  // 서버 띄우지 않음
 	}
 	for i, a := range answers {
 		_, _, body := c.do("GET", "/", nil, nil)

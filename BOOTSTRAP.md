@@ -18,6 +18,7 @@ manasetup
 | 서버 설정 | 수신 주소, origin, 인증서(개발이면 `manactl devcert`), 가입 방식, 임시 로그인, 백업·체크포인트·모니터링 |
 | 첫 관리자 | `manactl keygen`(잠금 파일 또는 패스프레이즈) → 백업 비밀번호 생성 → `manactl add-account`, 추가 `-admin` |
 | 설정 파일 | `manaboard.conf`(비밀 값 없음), `manactl verify` |
+| 실행 스크립트 | `start-manaboard.sh`(Windows 는 `start-manaboard.ps1`). 운영 Linux 면 이 인스턴스의 경로로 채운 `manaboard.service` 와 설치 명령도 |
 | 관리자 로그인·보조 관리자(선택) | 서버를 잠시 띄워 `manacli login`, 초대 코드 발급 → 웹 가입 신청 확인 → 승인 → 역할 권한 부여 → 로그아웃·서버 종료 |
 
 - **웹 UI:** `manasetup -web` 이면 같은 절차를 브라우저로 진행한다. 루프백(`127.0.0.1:7990`, `-web-addr` 로 바꿈)에만 열리므로 원격 서버라면 자기 컴퓨터에서 `ssh -L 7990:127.0.0.1:7990 <서버>` 로 터널을 만든 뒤 `http://127.0.0.1:7990/` 을 연다. 터미널에 나온 패스프레이즈(하이픈으로 이은 단어 8개)를 입력해야 시작되고, 10번 틀리면 잠긴다. 웹에서는 직접 입력한 비밀 값이 가린 칸으로 들어간다.

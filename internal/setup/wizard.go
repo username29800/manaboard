@@ -64,6 +64,7 @@ type state struct {
 	secondaryRole     map[string]string
 	serverLogFile     string
 	skippedServerStep bool
+	launch            launchState
 }
 
 // Role 은 보조 관리자에게 줄 권한 묶음.
@@ -145,6 +146,7 @@ func (w *Wizard) Run() error {
 		{"접속 주소와 서버 설정", w.stepServer},
 		{"첫 관리자", w.stepAdmin},
 		{"설정 파일", w.stepConfig},
+		{"실행 스크립트", w.stepLaunch},
 		{"무결성 검사", w.stepVerify},
 		{"관리자 로그인과 보조 관리자", w.stepOnline},
 	}
@@ -933,7 +935,7 @@ func toolError(what, stderr string, err error) error {
 func (w *Wizard) summary() {
 	p := w.P
 	st := &w.st
-	p.Section(9, "끝")
+	p.Section(10, "끝")
 	p.Say("서버 ID: %s", st.serverID)
 	p.Say("데이터 폴더: %s", st.data)
 	p.Say("만든 파일:")
@@ -949,17 +951,35 @@ func (w *Wizard) summary() {
 	p.Say("")
 	p.Say("다음 할 일:")
 	start := fmt.Sprintf("manaboard -config %s -passphrase-file %s", quote(st.conf), quote(st.kpFile))
+	if st.launch.script != "" {
+		start = quote(st.launch.script)
+		if w.GOOS == "windows" {
+			start = "powershell -File " + start
+		}
+	}
 	if st.dev {
 		p.Say("  - 서버 실행: %s", start)
 		p.Say("  - 브라우저에서 %s/login 을 열고 아이디 %s 와 키 파일로 로그인합니다.", st.origin, st.admin)
 		p.Say("  - 산출물 폴더(%s)는 저장소에 커밋하지 마세요.", st.out)
 	} else {
-		p.Say("  - 설정 파일을 /etc/manaboard/manaboard.conf 로 옮깁니다.")
-		p.Say("  - 키링 패스프레이즈를 봉인합니다(systemd-creds encrypt --name=keyring-passphrase %s ...). 봉인한 뒤 평문 파일은 shred -u 로 지웁니다.", st.kpFile)
+		if st.launch.unit != "" {
+			p.Say("  - 서비스 설치: %s 머리말의 명령(계정 만들기, 설정 파일을 %s 로 옮기기, 패스프레이즈를 %s 로 봉인하고 평문 지우기, 유닛 설치·시작)을 차례로 실행합니다.",
+				st.launch.unit, st.launch.svcConf, st.launch.svcCred)
+		} else {
+			p.Say("  - 설정 파일을 /etc/manaboard/manaboard.conf 로 옮깁니다.")
+			p.Say("  - 키링 패스프레이즈를 봉인합니다(systemd-creds encrypt --name=keyring-passphrase %s ...). 봉인한 뒤 평문 파일은 shred -u 로 지웁니다.", st.kpFile)
+		}
 		p.Say("  - 키링 파일과 패스프레이즈를 서로 다른 오프라인 매체에 따로 보관합니다.")
 		p.Say("  - 키 파일(%s)과 백업 비밀번호 파일을 관리자 본인(%s)에게 안전하게 건넨 뒤 이 서버에서 지웁니다.", st.keyFile, st.admin)
 		p.Say("  - 관리자(%s)는 첫 로그인 뒤 마이페이지에서 브라우저로 새 키 파일을 만들고, 서버에서 만든 키는 폐기합니다.", st.admin)
-		p.Say("  - 서비스를 등록하고 시작합니다(deploy/systemd/manaboard.service, Windows 는 deploy/windows/install-task.ps1).")
+		switch {
+		case st.launch.unit != "":
+		case w.GOOS == "windows":
+			p.Say("  - 시작 시 자동 실행: 관리자 PowerShell 에서 deploy\\windows\\install-task.ps1 -Exe %s -Config %s -PassphraseFile %s -Account <전용 계정>",
+				quote(w.manaboardPath()), quote(st.conf), quote(st.kpFile))
+		default:
+			p.Say("  - 서비스를 등록하고 시작합니다(deploy/systemd/manaboard.service).")
+		}
 		p.Say("  - 직접 띄울 때: %s", start)
 	}
 	if st.skippedServerStep {
