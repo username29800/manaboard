@@ -174,3 +174,55 @@ func (s *execServer) Stop() error {
 		return errors.New("server killed after 15s — run manactl verify")
 	}
 }
+
+// Tracker 는 띄운 서버를 기억하는 Runner 다. 마법사가 정리하지 못하고 끝나야 할 때(터미널 Ctrl+C)
+// StopAll 로 남은 서버를 멈춘다.
+type Tracker struct {
+	Runner
+	mu   sync.Mutex
+	live []*trackedServer
+}
+
+type trackedServer struct {
+	Server
+	t    *Tracker
+	once sync.Once
+	err  error
+}
+
+func (s *trackedServer) Stop() error {
+	s.once.Do(func() {
+		s.err = s.Server.Stop()
+		s.t.mu.Lock()
+		defer s.t.mu.Unlock()
+		for i, x := range s.t.live {
+			if x == s {
+				s.t.live = append(s.t.live[:i], s.t.live[i+1:]...)
+				break
+			}
+		}
+	})
+	return s.err
+}
+
+func (t *Tracker) Start(tool string, args []string, log io.Writer) (Server, error) {
+	srv, err := t.Runner.Start(tool, args, log)
+	if err != nil {
+		return nil, err
+	}
+	s := &trackedServer{Server: srv, t: t}
+	t.mu.Lock()
+	t.live = append(t.live, s)
+	t.mu.Unlock()
+	return s, nil
+}
+
+// StopAll 은 아직 돌고 있는 서버를 모두 멈춘다.
+func (t *Tracker) StopAll() {
+	t.mu.Lock()
+	live := append([]*trackedServer(nil), t.live...)
+	t.mu.Unlock()
+	for _, s := range live {
+		s.Stop()
+	}
+}

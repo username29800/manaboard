@@ -33,7 +33,7 @@ import (
 
 // Wizard 는 설치 마법사 한 번의 실행.
 type Wizard struct {
-	P    *Prompter
+	P    UI
 	R    Runner
 	GOOS string
 
@@ -134,7 +134,7 @@ func (w *Wizard) Run() error {
 	p := w.P
 	p.Say("manaboard 설치 마법사")
 	p.Say("새 서버의 키링, 첫 관리자, 설정 파일을 만들고, 원하면 서버를 잠시 띄워 보조 관리자 계정까지 만듭니다.")
-	p.Say("서버(manaboard)가 같은 데이터 폴더로 돌고 있으면 먼저 멈추세요. 대괄호 안은 Enter 를 누르면 쓰는 기본값입니다.")
+	p.Say("서버(manaboard)가 같은 데이터 폴더로 돌고 있으면 먼저 멈추세요. 기본값은 터미널에서는 대괄호 안에 보이며 Enter 로 고르고, 웹에서는 미리 채워져 있습니다.")
 	steps := []struct {
 		title string
 		fn    func() error

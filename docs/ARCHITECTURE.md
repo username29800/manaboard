@@ -24,7 +24,7 @@ internal/
   audit             월별 감사 로그 (가명 처리 IP)
   event             이벤트 종류, 재생, 저널(커밋·스냅샷)
   agentcli          manacli 본체(키 파일 로그인·챌린지 확인·세션 파일·문서 JSON API 호출)
-  setup             manasetup 본체(질문·도구 실행·보조 관리자 역할)
+  setup             manasetup 본체(질문 UI: 터미널·웹, 도구 실행, 보조 관리자 역할, 웹 UI 서버·단어 목록)
   auth              계정 · 키 파일 챌린지 · WebAuthn 자격 증명 · 세션 · 속도 제한
   webauthn          WebAuthn 등록·인증 검증 (자체 CBOR 디코더)
   acl               권한 모델 (와일드카드, 단락, 문서 주체)
@@ -241,6 +241,13 @@ Enrollment ── /me 의 "읽기 전용으로 임시 로그인"(-temp-login, �
 6. `manaboard.conf` 작성(비밀 값 없음) → 7. `manactl verify`
 8. (선택) 서버를 띄우고 수신 로그를 기다린 뒤 `manacli login`(키 파일 서명, 개발 인증서면 `-ca`)·`whoami`. 보조 관리자: invite 모드면 초대 코드 발급, 웹 가입 신청을 `pending` 으로 확인, `approve`, 역할(`setup.Roles`)의 권한을 `grant`. 끝나면 `logout` 하고 서버를 정상 종료(유닉스 SIGTERM, Windows 는 새 프로세스 그룹 + Ctrl+Break, 15초 뒤 강제 종료)
 9. 만든 파일과 다음 할 일(봉인·오프라인 보관·키 파일 전달·서비스 등록) 요약
+
+**웹 UI**(`manasetup -web [-web-addr 127.0.0.1:7990]`): 마법사는 질문 인터페이스(`setup.UI`)만 쓰므로 터미널(`Prompter`)과 웹(`WebUI`)이 같은 절차를 밟는다. `WebUI` 는 마법사 고루틴이 건 질문(ask·secret·confirm·choose·wait)을 화면에 내고 답을 질문 번호로 받는다(지나간 질문의 답은 버린다). 화면은 스크립트 없이 폼과 작업 중 `meta refresh` 로 움직인다. 비밀 값 질문은 가린 칸이고 진행 기록에는 값을 남기지 않는다.
+
+- 수신은 루프백 IP(127.0.0.1, ::1, localhost → 127.0.0.1)만. 원격 서버는 SSH 로컬 터널로 연다.
+- 시작할 때 단어 목록(`internal/setup/words.txt`, 596개)에서 `crypto/rand` 로 8개를 골라 하이픈으로 이은 패스프레이즈(약 73.8비트)를 표준 출력에만 낸다. 입력은 소문자·공백/하이픈 정규화 후 SHA-256 을 상수 시간 비교한다. 틀릴 때마다 1초 지연(한 번에 하나씩 확인), 10번 틀리면 잠겨 다시 시작해야 한다.
+- 통과하면 무작위 세션 쿠키(HttpOnly, SameSite=Strict)와 세션별 CSRF 토큰. POST 는 Origin·Sec-Fetch-Site 가 같은 출처여야 한다. Host 가 루프백 이름이 아니면 421(DNS 리바인딩 방지, 터널의 로컬 포트를 위해 포트는 따지지 않는다). CSP `default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'`, 본문 64KiB, 헤더·읽기 시간 제한.
+- Ctrl+C 면 기다리던 질문을 `ErrAborted` 로 끝내 마법사가 띄운 서버를 정상 종료하고 manacli 를 로그아웃한 뒤 나간다. 띄운 서버는 `Tracker` 가 기억해 남은 것을 멈춘다(터미널 모드의 Ctrl+C 도 같다). 유닉스에서는 서버를 자기 프로세스 그룹으로 띄워 터미널의 Ctrl+C 가 바로 가지 않게 한다.
 
 이미 있는 키링·키 파일·계정·인증서는 건너뛰므로 중간에 멈춘 뒤 다시 실행해 이어 갈 수 있다. 보조 관리자 역할은 `system:acl` 에 rwx(단락 쓰기에 문서 W 가 필요)를 주고 맡기지 않는 단락을 `x`(숨김)나 `rx`(읽기만)로 명시해 낮춘다. 단락 부여가 없으면 문서 권한을 그대로 따르기 때문이다.
 

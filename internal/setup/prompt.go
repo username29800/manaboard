@@ -17,6 +17,22 @@ const MaxAnswer = 4096
 // ErrAborted 는 입력이 끝나(EOF) 마법사를 더 진행할 수 없을 때의 오류.
 var ErrAborted = errors.New("setup: input ended — wizard aborted")
 
+// UI 는 마법사가 묻고 알리는 창구다. 터미널(Prompter)과 웹(WebUI)이 같은 절차를 따르도록 마법사는 이것만 쓴다.
+type UI interface {
+	Say(format string, a ...any)
+	Section(n int, title string)
+	// Ask 는 값을 묻는다. 빈 답이면 def, check 가 오류를 내면 다시 묻는다.
+	Ask(label, def string, check func(string) error) (string, error)
+	// Secret 은 비밀 값을 묻는다(웹은 가려진 칸, 터미널은 화면에 보인다).
+	Secret(label string, check func(string) error) (string, error)
+	Confirm(label string, def bool) (bool, error)
+	// Choose 는 1부터 센 번호를 돌려준다.
+	Choose(label string, options []string, def int) (int, error)
+	Wait(label string) error
+}
+
+var _ UI = (*Prompter)(nil)
+
 // Prompter 는 표준 입출력으로 한 줄씩 묻고 답을 읽는다. 파이프로 답을 미리 넣어도 같은 순서로 읽는다.
 type Prompter struct {
 	in    *bufio.Reader
