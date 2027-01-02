@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 
 	"manaboard/internal/acl"
@@ -78,6 +79,19 @@ func (s *Server) adminStructure(w http.ResponseWriter, r *http.Request, rc reqCt
 	case "user":
 		err = s.a.SetUserAttrs(rc.c, actor, id, acl.UserAttrs{DocManager: r.FormValue("docmanager") == "1",
 			UserGroups: list("ugroups"), Presets: list("presets")})
+	case "members":
+		// 사용자 그룹 멤버 메뉴: 고른 사용자(u 여러 개)를 그룹에 넣거나 뺀다.
+		add := r.FormValue("op") == "add"
+		if err := s.a.SetGroupMembers(rc.c, actor, id, r.Form["u"], add); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		mode := "manage"
+		if add {
+			mode = "add"
+		}
+		redirect(w, r, "/w/system:acl?gm="+url.QueryEscape(id)+"&gmode="+mode+"#h-members", "done")
+		return
 	case "ugroup":
 		if del {
 			err = s.a.DeleteUserGroup(rc.c, actor, id)

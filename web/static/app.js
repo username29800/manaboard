@@ -18,6 +18,26 @@
     sel.addEventListener("change", () => sel.form && sel.form.requestSubmit());
   }
 
+  // 체크박스 목록 메뉴(관리 화면 사용자 그룹 멤버): 전체 선택·해제 단추(data-check), 고른 수 표시(.mb-selcount),
+  // 아무것도 고르지 않으면 동작 단추(data-needs-selection)를 끈다. 스크립트가 없으면 전체 선택 단추는 숨고
+  // 동작 단추는 켜진 채로 둔다(서버가 빈 선택을 거절한다).
+  for (const form of document.querySelectorAll("form[data-checklist]")) {
+    const boxes = () => form.querySelectorAll(".mb-checklist input[type=checkbox]");
+    const update = () => {
+      const n = Array.from(boxes()).filter((c) => c.checked).length;
+      for (const el of form.querySelectorAll(".mb-selcount")) el.textContent = M("members.selected", "%d명 선택", n);
+      for (const b of form.querySelectorAll("button[data-needs-selection]")) b.disabled = n === 0;
+    };
+    for (const btn of form.querySelectorAll("button[data-check]")) {
+      btn.addEventListener("click", () => {
+        for (const c of boxes()) c.checked = btn.dataset.check === "all";
+        update();
+      });
+    }
+    form.addEventListener("change", update);
+    update();
+  }
+
   async function api(path, body) {
     const r = await fetch(path, {
       method: body === undefined ? "GET" : "POST",

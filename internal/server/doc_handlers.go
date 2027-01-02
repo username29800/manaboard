@@ -424,6 +424,7 @@ type adminView struct {
 	Trash       []doc.Info
 	Grants      section[[]acl.RuleEntry]
 	Structure   section[app.Structure]
+	Members     *app.GroupMembers // 사용자 그룹 멤버 메뉴(?gm=그룹&gmode=add|manage)
 	Tags        section[map[string][]doc.TagRequest]
 	Audit       section[[]audit.Entry]
 	Admins      []string
@@ -493,6 +494,11 @@ func (s *Server) adminView(rc reqCtx, q url.Values) *adminView {
 	}
 	if v.Structure.Visible, v.Structure.Writable = sec(app.SecStructure); v.Structure.Visible {
 		v.Structure.Items, _ = s.a.StructureAs(u)
+		if gm := strings.TrimSpace(q.Get("gm")); gm != "" {
+			if m, err := s.a.GroupMembersAs(u, gm, q.Get("gmode"), strings.TrimSpace(q.Get("gmq")), adminListMax); err == nil {
+				v.Members = &m
+			}
+		}
 	}
 	if v.Tags.Visible, v.Tags.Writable = sec(app.SecTags); v.Tags.Visible {
 		v.Tags.Items = s.a.Docs.PendingTagRequests()

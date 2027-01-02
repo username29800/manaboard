@@ -543,3 +543,21 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--mana); }
 /* 권한 화면 */
 .mb-compact-list { margin: .2rem 0 .6rem; padding-left: 1.2rem; }
 .mb-compact-list li { margin: .1rem 0; }
+
+/* 사용자 그룹 멤버 메뉴(체크박스 목록) */
+.mb-actions-cell { white-space: nowrap; }
+.mb-actions-cell .mb-btn { padding: .3rem .7rem; font-size: .85rem; margin-right: .25rem; }
+tr.mb-current td { background: color-mix(in srgb, var(--grass-soft) 60%, transparent); }
+.mb-members { margin: .8rem 0 1rem; padding: .9rem 1rem; border: 1.5px solid var(--line); border-radius: var(--r-sm); background: var(--surface); }
+.mb-members-top { display: flex; flex-wrap: wrap; gap: .6rem; align-items: baseline; justify-content: space-between; }
+.mb-members-top h4 { margin: 0; }
+.mb-members-modes { display: flex; gap: .8rem; font-size: .9rem; }
+.mb-members-modes a[aria-current="page"] { font-weight: 700; text-decoration: underline; }
+.mb-checklist-head { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding: .5rem 0; margin: .4rem 0; border-bottom: 1px solid var(--line); background: var(--surface); }
+.mb-checklist-head button[data-check] { background: var(--surface); color: inherit; border: 1.5px solid var(--line); box-shadow: none; }
+.mb-checklist-head button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+.mb-jsonly { display: none; }
+.mb-js .mb-jsonly { display: inline-flex; }
+.mb-checklist { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .2rem .8rem; max-height: 22rem; overflow-y: auto; }
+.mb-checklist label { display: flex; gap: .45rem; align-items: center; padding: .25rem .3rem; border-radius: var(--r-sm); cursor: pointer; }
+.mb-checklist label:hover { background: color-mix(in srgb, var(--grass-soft) 50%, transparent); }

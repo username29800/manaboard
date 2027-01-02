@@ -197,11 +197,53 @@
 
   <h3>{{t "struct.ugroup"}}</h3>
   <div class="mb-scroll"><table>
-    <thead><tr><th>ID</th><th>{{t "struct.titlecol"}}</th><th>{{t "struct.includes"}}</th><th></th></tr></thead>
-    <tbody><tr><td>all</td><td>{{t "struct.allusers"}}</td><td></td><td></td></tr>
-    {{range .UserGroups}}<tr><td>{{.ID}}</td><td>{{.Title}}</td><td>{{range .Includes}}{{.}} {{end}}</td>
-      <td>{{if $.Admin.Structure.Writable}}<form method="post" action="/admin/structure" class="mb-inline mb-confirm" data-confirm="{{t "struct.delete.confirm"}}"><input type="hidden" name="kind" value="ugroup"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="op" value="delete" class="mb-danger">{{t "perm.remove"}}</button></form>{{end}}</td></tr>{{end}}</tbody>
+    <thead><tr><th>ID</th><th>{{t "struct.titlecol"}}</th><th>{{t "struct.includes"}}</th><th>{{t "members.count"}}</th><th></th></tr></thead>
+    <tbody><tr><td>all</td><td>{{t "struct.allusers"}}</td><td></td><td>{{t "members.everyone"}}</td><td></td></tr>
+    {{range .UserGroups}}<tr{{with $.Admin.Members}}{{if eq .Group $.Admin.Members.Group}} class="mb-current"{{end}}{{end}}><td>{{.ID}}</td><td>{{.Title}}</td><td>{{range .Includes}}{{.}} {{end}}</td><td>{{index $.Admin.Structure.Items.Members .ID}}</td>
+      <td class="mb-actions-cell">
+        <a class="mb-btn" href="/w/system:acl?gm={{.ID}}&amp;gmode=add#h-members">{{template "i" "plus"}}{{t "members.add"}}</a>
+        <a class="mb-btn mb-ghost" href="/w/system:acl?gm={{.ID}}&amp;gmode=manage#h-members">{{template "i" "user"}}{{t "members.manage"}}</a>
+        {{if $.Admin.Structure.Writable}}<form method="post" action="/admin/structure" class="mb-inline mb-confirm" data-confirm="{{t "struct.delete.confirm"}}"><input type="hidden" name="kind" value="ugroup"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="op" value="delete" class="mb-danger">{{t "perm.remove"}}</button></form>{{end}}</td></tr>{{end}}</tbody>
   </table></div>
+
+  {{with $.Admin.Members}}
+  <div class="mb-members" id="h-members" role="region" aria-labelledby="mh">
+    <div class="mb-members-top">
+      <h4 id="mh">{{if eq .Mode "add"}}{{t "members.add.title"}}{{else}}{{t "members.manage.title"}}{{end}} — <code>{{.Group}}</code>{{with .Title}} {{.}}{{end}}</h4>
+      <nav class="mb-members-modes" aria-label="{{t "members.modes"}}">
+        <a href="/w/system:acl?gm={{.Group}}&amp;gmode=add#h-members"{{if eq .Mode "add"}} aria-current="page"{{end}}>{{t "members.add"}}</a>
+        <a href="/w/system:acl?gm={{.Group}}&amp;gmode=manage#h-members"{{if eq .Mode "manage"}} aria-current="page"{{end}}>{{t "members.manage"}}</a>
+        <a href="/w/system:acl#h-structure">{{t "members.close"}}</a>
+      </nav>
+    </div>
+    <form method="get" action="/w/system:acl#h-members" class="mb-row" role="search">
+      <input type="hidden" name="gm" value="{{.Group}}"><input type="hidden" name="gmode" value="{{.Mode}}">
+      <label>{{t "members.search"}} <input name="gmq" value="{{.Q}}" maxlength="64" placeholder="{{t "members.search.ph"}}"></label>
+      <button type="submit">{{template "i" "search"}}{{t "admin.f.apply"}}</button>
+      {{if .Q}}<a href="/w/system:acl?gm={{.Group}}&amp;gmode={{.Mode}}#h-members">{{t "admin.f.reset"}}</a>{{end}}
+    </form>
+    <form method="post" action="/admin/structure" data-checklist>
+      <input type="hidden" name="kind" value="members"><input type="hidden" name="id" value="{{.Group}}">
+      <div class="mb-checklist-head">
+        {{if $.Admin.Structure.Writable}}
+          {{if eq .Mode "add"}}<button type="submit" name="op" value="add" class="mb-primary" data-needs-selection>{{template "i" "plus"}}{{t "members.do.add"}}</button>
+          {{else}}<button type="submit" name="op" value="remove" class="mb-danger" data-needs-selection>{{t "members.do.remove"}}</button>{{end}}
+        {{end}}
+        <button type="button" class="mb-jsonly mb-ghost" data-check="all">{{t "members.all"}}</button>
+        <button type="button" class="mb-jsonly mb-ghost" data-check="none">{{t "members.none"}}</button>
+        <span class="mb-selcount mb-muted" aria-live="polite"></span>
+      </div>
+      {{if .Users}}
+      <ul class="mb-checklist">
+        {{range .Users}}<li><label><input type="checkbox" name="u" value="{{.}}"> {{.}}</label></li>{{end}}
+      </ul>
+      {{else}}<p class="mb-muted">{{if eq .Mode "add"}}{{t "members.add.empty"}}{{else}}{{t "members.manage.empty"}}{{end}}</p>{{end}}
+      {{if .More}}<p class="mb-muted">{{t "members.more"}} {{.More}}</p>{{end}}
+      {{if .Via}}<p class="mb-muted">{{t "members.via"}} {{.Via}}</p>{{end}}
+    </form>
+  </div>
+  {{end}}
+
   {{if $.Admin.Structure.Writable}}
   <form method="post" action="/admin/structure" class="mb-form mb-row">
     <input type="hidden" name="kind" value="ugroup">

@@ -280,7 +280,17 @@ func (a *App) auditStructure(c Client, actor, action, target string, err error) 
 // SetUserAttrs 는 사용자 특성(문서 관리자, 사용자 그룹, 프리셋)을 바꾼다. 사용자 객체 W 가 필요하다.
 // 문서 관리자 특성은 관리자만 준다. 새로 넣는 그룹·프리셋이 주는 권한은 바꾸는 사람도 가져야 한다.
 func (a *App) SetUserAttrs(c Client, actor, user string, attrs acl.UserAttrs) error {
-	err := func() error {
+	err := a.checkUserAttrs(actor, user, attrs)
+	if err == nil {
+		err = a.Policy.SetUser(actor, user, attrs)
+	}
+	a.auditStructure(c, actor, "acl.user", user, err)
+	return err
+}
+
+// checkUserAttrs 는 actor 가 user 의 특성을 attrs 로 바꿀 수 있는지 본다.
+func (a *App) checkUserAttrs(actor, user string, attrs acl.UserAttrs) error {
+	{
 		if !a.Accounts.Exists(user) {
 			return auth.ErrNotFound
 		}
@@ -311,10 +321,103 @@ func (a *App) SetUserAttrs(c Client, actor, user string, attrs acl.UserAttrs) er
 		if err := a.coverPresets(actor, added(old.Presets, attrs.Presets)); err != nil {
 			return err
 		}
-		return a.Policy.SetUser(actor, user, attrs)
+		return nil
+	}
+}
+
+// MaxGroupBatch 는 사용자 그룹 멤버를 한 번에 바꿀 수 있는 사용자 수.
+const MaxGroupBatch = 500
+
+// SetGroupMembers 는 사용자들을 사용자 그룹에 한꺼번에 넣거나(add) 뺀다. 각 사용자의 특성(직접 소속)을 바꾸므로
+// 사용자마다 SetUserAttrs 와 같은 검사를 거친다. 하나라도 허용되지 않으면 아무것도 바꾸지 않는다.
+// 기본 그룹 all 은 모든 사용자이므로 멤버를 바꿀 수 없다.
+func (a *App) SetGroupMembers(c Client, actor, group string, users []string, add bool) error {
+	op := "remove"
+	if add {
+		op = "add"
+	}
+	err := func() error {
+		if group == acl.AllUsers || len(users) == 0 || len(users) > MaxGroupBatch {
+			return ErrBadRequest
+		}
+		if _, ok := a.Policy.GetUserGroup(group); !ok {
+			return ErrUnknownGroup
+		}
+		next := make(map[string]acl.UserAttrs, len(users))
+		for _, u := range users {
+			at := a.Policy.User(u)
+			if add {
+				if !slices.Contains(at.UserGroups, group) {
+					at.UserGroups = append(at.UserGroups, group)
+				}
+			} else {
+				at.UserGroups = slices.DeleteFunc(at.UserGroups, func(g string) bool { return g == group })
+			}
+			if err := a.checkUserAttrs(actor, u, at); err != nil {
+				return fmt.Errorf("%s: %w", u, err)
+			}
+			next[u] = at
+		}
+		for _, u := range users {
+			err := a.Policy.SetUser(actor, u, next[u])
+			a.auditStructure(c, actor, "acl.user", u, err)
+			if err != nil {
+				return fmt.Errorf("%s: %w", u, err)
+			}
+		}
+		return nil
 	}()
-	a.auditStructure(c, actor, "acl.user", user, err)
+	a.audit(audit.Entry{Actor: actor, Action: "acl.ugroup.members", Target: group, Detail: fmt.Sprintf("%s %d", op, len(users)), Result: result(err), Net: c.net()})
 	return err
+}
+
+// GroupMembers 는 관리 화면의 사용자 그룹 멤버 목록(체크박스 메뉴).
+type GroupMembers struct {
+	Group string
+	Title string
+	Mode  string   // "add": 직접 소속이 아닌 사용자 | "manage": 직접 소속인 사용자
+	Users []string // 보여 줄 사용자(최대 max 명)
+	More  int      // 잘린 수
+	Via   int      // 포함한 다른 그룹을 통해서만 속한 사용자 수(manage: 여기서는 뺄 수 없다)
+	Q     string   // 사용자 ID 검색어
+}
+
+// GroupMembersAs 는 사용자 그룹 멤버 메뉴의 목록을 만든다(관리 화면 structure 단락 R). 승인 대기 중인
+// 신청자는 넣지 않는다. max 개까지만 돌려준다.
+func (a *App) GroupMembersAs(actor, group, mode, q string, max int) (GroupMembers, error) {
+	if !a.can(actor, Sec(SecStructure), acl.Read) {
+		return GroupMembers{}, ErrDenied
+	}
+	if group == acl.AllUsers {
+		return GroupMembers{}, ErrBadRequest
+	}
+	g, ok := a.Policy.GetUserGroup(group)
+	if !ok {
+		return GroupMembers{}, ErrUnknownGroup
+	}
+	if mode != "manage" {
+		mode = "add"
+	}
+	v := GroupMembers{Group: group, Title: g.Title, Mode: mode, Q: q}
+	sub := acl.Subject{Kind: acl.SubUserGroup, ID: group}
+	for _, u := range a.Accounts.List(0) {
+		if u.Status == auth.StatusPending {
+			continue
+		}
+		direct := slices.Contains(a.Policy.User(u.ID).UserGroups, group)
+		if mode == "manage" && !direct && a.Policy.Matches(u.ID, sub) {
+			v.Via++
+		}
+		if direct != (mode == "manage") || (q != "" && !strings.Contains(strings.ToLower(u.ID), strings.ToLower(q))) {
+			continue
+		}
+		if len(v.Users) < max {
+			v.Users = append(v.Users, u.ID)
+		} else {
+			v.More++
+		}
+	}
+	return v, nil
 }
 
 // PutUserGroup 은 사용자 그룹을 만들거나 바꾼다(가상 문서 ugroup:ID 단락 W).
@@ -450,6 +553,7 @@ type Structure struct {
 	DocGroups  []acl.DocGroup
 	Presets    []acl.Preset
 	Inheriting []string
+	Members    map[string]int // 사용자 그룹 → 직접 소속 사용자 수
 }
 
 // StructureAs 는 권한 구조(관리 화면 structure 단락 R).
@@ -457,8 +561,14 @@ func (a *App) StructureAs(actor string) (Structure, error) {
 	if !a.can(actor, Sec(SecStructure), acl.Read) {
 		return Structure{}, ErrDenied
 	}
-	return Structure{Users: a.Policy.Users(), UserGroups: a.Policy.UserGroups(), DocGroups: a.Policy.DocGroups(),
-		Presets: a.Policy.Presets(), Inheriting: a.Policy.InheritingDocs()}, nil
+	st := Structure{Users: a.Policy.Users(), UserGroups: a.Policy.UserGroups(), DocGroups: a.Policy.DocGroups(),
+		Presets: a.Policy.Presets(), Inheriting: a.Policy.InheritingDocs(), Members: map[string]int{}}
+	for _, at := range st.Users {
+		for _, g := range at.UserGroups {
+			st.Members[g]++
+		}
+	}
+	return st, nil
 }
 
 // DocPerms 는 문서 화면의 "권한" 칸.
