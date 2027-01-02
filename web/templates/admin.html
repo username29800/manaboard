@@ -258,9 +258,67 @@
   <div class="mb-scroll"><table>
     <thead><tr><th>ID</th><th>{{t "struct.titlecol"}}</th><th>{{t "struct.docs"}}</th><th>{{t "struct.includes"}}</th><th></th></tr></thead>
     <tbody><tr><td>all</td><td>{{t "struct.alldocs"}}</td><td></td><td></td><td></td></tr>
-    {{range .DocGroups}}<tr><td>{{.ID}}</td><td>{{.Title}}</td><td>{{range .Docs}}{{.}} {{end}}</td><td>{{range .Includes}}{{.}} {{end}}</td>
-      <td>{{if $.Admin.Structure.Writable}}<form method="post" action="/admin/structure" class="mb-inline mb-confirm" data-confirm="{{t "struct.delete.confirm"}}"><input type="hidden" name="kind" value="dgroup"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="op" value="delete" class="mb-danger">{{t "perm.remove"}}</button></form>{{end}}</td></tr>{{end}}</tbody>
+    {{range .DocGroups}}<tr{{with $.Admin.DocMembers}}{{if eq .Group $.Admin.DocMembers.Group}} class="mb-current"{{end}}{{end}}><td>{{.ID}}</td><td>{{.Title}}</td><td>{{range .Docs}}{{.}} {{end}}</td><td>{{range .Includes}}{{.}} {{end}}</td>
+      <td class="mb-actions-cell">
+        <a class="mb-btn" href="/w/system:acl?dm={{.ID}}&amp;dmode=add#h-dmembers">{{template "i" "plus"}}{{t "dmembers.add"}}</a>
+        <a class="mb-btn mb-ghost" href="/w/system:acl?dm={{.ID}}&amp;dmode=manage#h-dmembers">{{template "i" "t-reference"}}{{t "dmembers.manage"}}</a>
+        {{if $.Admin.Structure.Writable}}<form method="post" action="/admin/structure" class="mb-inline mb-confirm" data-confirm="{{t "struct.delete.confirm"}}"><input type="hidden" name="kind" value="dgroup"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="op" value="delete" class="mb-danger">{{t "perm.remove"}}</button></form>{{end}}</td></tr>{{end}}</tbody>
   </table></div>
+
+  {{with $.Admin.DocMembers}}{{$mode := .Mode}}
+  <div class="mb-members" id="h-dmembers" role="region" aria-labelledby="dmh">
+    <div class="mb-members-top">
+      <h4 id="dmh">{{if eq .Mode "add"}}{{t "dmembers.add.title"}}{{else}}{{t "dmembers.manage.title"}}{{end}} — <code>{{.Group}}</code>{{with .Title}} {{.}}{{end}}</h4>
+      <nav class="mb-members-modes" aria-label="{{t "dmembers.modes"}}">
+        <a href="/w/system:acl?dm={{.Group}}&amp;dmode=add#h-dmembers"{{if eq .Mode "add"}} aria-current="page"{{end}}>{{t "dmembers.add"}}</a>
+        <a href="/w/system:acl?dm={{.Group}}&amp;dmode=manage#h-dmembers"{{if eq .Mode "manage"}} aria-current="page"{{end}}>{{t "dmembers.manage"}}</a>
+        <a href="/w/system:acl#h-structure">{{t "members.close"}}</a>
+      </nav>
+    </div>
+    <form method="get" action="/w/system:acl#h-dmembers" class="mb-row" role="search">
+      <input type="hidden" name="dm" value="{{.Group}}"><input type="hidden" name="dmode" value="{{.Mode}}">
+      <label>{{t "dmembers.search"}} <input name="dmq" value="{{.Q}}" maxlength="64" placeholder="{{t "dmembers.search.ph"}}"></label>
+      <button type="submit">{{template "i" "search"}}{{t "admin.f.apply"}}</button>
+      {{if .Q}}<a href="/w/system:acl?dm={{.Group}}&amp;dmode={{.Mode}}#h-dmembers">{{t "admin.f.reset"}}</a>{{end}}
+    </form>
+    <form method="post" action="/admin/structure" data-checklist="docs">
+      <input type="hidden" name="kind" value="dmembers"><input type="hidden" name="id" value="{{.Group}}">
+      <div class="mb-checklist-head">
+        {{if $.Admin.Structure.Writable}}
+          {{if eq .Mode "add"}}<button type="submit" name="op" value="add" class="mb-primary" data-needs-selection>{{template "i" "plus"}}{{t "members.do.add"}}</button>
+          {{else}}<button type="submit" name="op" value="remove" class="mb-danger" data-needs-selection>{{t "members.do.remove"}}</button>{{end}}
+        {{end}}
+        <button type="button" class="mb-jsonly mb-ghost" data-check="all">{{t "dmembers.all"}}</button>
+        <button type="button" class="mb-jsonly mb-ghost" data-check="none">{{t "members.none"}}</button>
+        <button type="button" class="mb-jsonly mb-ghost" data-expand="all">{{t "dmembers.expandall"}}</button>
+        <span class="mb-selcount mb-muted" aria-live="polite"></span>
+      </div>
+      {{if .Entries}}
+      <ul class="mb-checklist mb-entries">
+        {{range $i, $e := .Entries}}
+        <li class="mb-entry">
+          <div class="mb-entry-row">
+            {{if or (eq $mode "add") $e.Whole}}<label><input type="checkbox" name="d" value="{{$e.Doc}}"> <span class="mb-entry-doc">{{$e.Doc}}</span></label>
+            {{else}}<span class="mb-entry-doc">{{$e.Doc}}</span> <small class="mb-muted">{{t "dmembers.sectionsonly"}}</small>{{end}}
+            {{with $e.Title}}<small class="mb-muted">{{.}}</small>{{end}}
+            {{if $e.Sections}}<small class="mb-muted">{{t "dmembers.sections"}} {{len $e.Sections}}</small>
+            <button type="button" class="mb-expand mb-jsonly" aria-expanded="false" aria-controls="ds-{{$i}}" title="{{t "dmembers.expand"}}"><span class="mb-sr">{{t "dmembers.expand"}}: {{$e.Doc}}</span></button>{{end}}
+          </div>
+          {{if $e.Sections}}
+          <ul class="mb-entry-sections mb-collapsible" id="ds-{{$i}}">
+            {{range $e.Sections}}<li class="mb-lv{{.Level}}"><label><input type="checkbox" name="d" value="{{$e.Doc}}#{{.ID}}" data-sub> {{if .Title}}{{.Title}}{{else}}<span class="mb-muted">{{t "dmembers.notitle"}}</span>{{end}} <code>#{{.ID}}</code></label></li>{{end}}
+          </ul>
+          {{end}}
+        </li>
+        {{end}}
+      </ul>
+      {{else}}<p class="mb-muted">{{if eq .Mode "add"}}{{t "dmembers.add.empty"}}{{else}}{{t "dmembers.manage.empty"}}{{end}}</p>{{end}}
+      {{if .More}}<p class="mb-muted">{{t "dmembers.more"}} {{.More}}</p>{{end}}
+      {{if .Via}}<p class="mb-muted">{{t "dmembers.via"}} {{.Via}}</p>{{end}}
+    </form>
+  </div>
+  {{end}}
+
   {{if $.Admin.Structure.Writable}}
   <form method="post" action="/admin/structure" class="mb-form">
     <input type="hidden" name="kind" value="dgroup">

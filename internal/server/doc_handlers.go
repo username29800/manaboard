@@ -424,7 +424,8 @@ type adminView struct {
 	Trash       []doc.Info
 	Grants      section[[]acl.RuleEntry]
 	Structure   section[app.Structure]
-	Members     *app.GroupMembers // 사용자 그룹 멤버 메뉴(?gm=그룹&gmode=add|manage)
+	Members     *app.GroupMembers    // 사용자 그룹 멤버 메뉴(?gm=그룹&gmode=add|manage)
+	DocMembers  *app.DocGroupMembers // 문서 그룹 문서 메뉴(?dm=그룹&dmode=add|manage)
 	Tags        section[map[string][]doc.TagRequest]
 	Audit       section[[]audit.Entry]
 	Admins      []string
@@ -497,6 +498,11 @@ func (s *Server) adminView(rc reqCtx, q url.Values) *adminView {
 		if gm := strings.TrimSpace(q.Get("gm")); gm != "" {
 			if m, err := s.a.GroupMembersAs(u, gm, q.Get("gmode"), strings.TrimSpace(q.Get("gmq")), adminListMax); err == nil {
 				v.Members = &m
+			}
+		}
+		if dm := strings.TrimSpace(q.Get("dm")); dm != "" {
+			if m, err := s.a.DocGroupMembersAs(u, dm, q.Get("dmode"), strings.TrimSpace(q.Get("dmq")), adminListMax); err == nil {
+				v.DocMembers = &m
 			}
 		}
 	}

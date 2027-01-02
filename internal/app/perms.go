@@ -10,6 +10,7 @@ import (
 	"manaboard/internal/audit"
 	"manaboard/internal/auth"
 	"manaboard/internal/doc"
+	"manaboard/internal/markup"
 )
 
 // 문서 중심 권한 관리(누가 무엇을 바꿀 수 있는지).
@@ -651,4 +652,185 @@ func split(s string, sep func(rune) bool) []string {
 		}
 	}
 	return out
+}
+
+// --- 문서 그룹 문서 메뉴 ---
+
+// DocSection 은 문서 그룹 메뉴에 보일 단락 하나.
+type DocSection struct {
+	ID    string
+	Title string
+	Level int
+}
+
+// DocEntry 는 문서 그룹 메뉴의 문서 항목. 펼치면 Sections 를 고를 수 있다.
+type DocEntry struct {
+	Doc      string
+	Title    string
+	Whole    bool // manage: 문서 전체가 그룹에 직접 들어 있다(문서 체크박스를 보인다)
+	Sections []DocSection
+}
+
+// DocGroupMembers 는 관리 화면의 문서 그룹 문서 메뉴(체크박스 목록).
+type DocGroupMembers struct {
+	Group   string
+	Title   string
+	Mode    string // "add": 그룹에 없는 문서·단락 | "manage": 그룹에 직접 든 문서·단락
+	Entries []DocEntry
+	More    int // 잘린 문서 수
+	Via     int // 포함한 다른 문서 그룹을 통해서만 든 항목 수(manage: 여기서는 뺄 수 없다)
+	Q       string
+}
+
+// docSections 는 문서의 단락 중 actor 가 읽을 수 있는 것(제목 순서대로).
+func (a *App) docSections(actor, id string) []DocSection {
+	if !a.can(actor, acl.Object{Doc: id}, acl.Read) {
+		return nil
+	}
+	src, _, err := a.Docs.Content(id, 0)
+	if err != nil {
+		return nil
+	}
+	var out []DocSection
+	for _, h := range markup.Parse(src, markup.DefaultLimits).Headings {
+		if h.ID != "" && a.can(actor, acl.Object{Doc: id, Section: h.ID}, acl.Read) {
+			out = append(out, DocSection{ID: h.ID, Title: strings.TrimSpace(h.Text), Level: h.Level})
+		}
+	}
+	return out
+}
+
+// DocGroupMembersAs 는 문서 그룹 문서 메뉴의 목록을 만든다(관리 화면 structure 단락 R). 문서는 actor 가 읽을 수
+// 있는 것만, 단락은 actor 가 읽을 수 있는 단락만 보인다(제목이 곧 내용의 일부이므로). 휴지통 문서는 추가 목록에
+// 나오지 않는다. 문서 max 개까지.
+func (a *App) DocGroupMembersAs(actor, group, mode, q string, max int) (DocGroupMembers, error) {
+	if !a.can(actor, Sec(SecStructure), acl.Read) {
+		return DocGroupMembers{}, ErrDenied
+	}
+	if group == acl.AllDocs {
+		return DocGroupMembers{}, ErrBadRequest
+	}
+	g, ok := a.Policy.GetDocGroup(group)
+	if !ok {
+		return DocGroupMembers{}, ErrUnknownGroup
+	}
+	if mode != "manage" {
+		mode = "add"
+	}
+	v := DocGroupMembers{Group: group, Title: g.Title, Mode: mode, Q: q}
+	direct := map[string]bool{}
+	for _, d := range g.Docs {
+		direct[d] = true
+	}
+	match := func(id, title string) bool {
+		lq := strings.ToLower(q)
+		return q == "" || strings.Contains(strings.ToLower(id), lq) || strings.Contains(strings.ToLower(title), lq)
+	}
+	add := func(e DocEntry) {
+		if len(v.Entries) < max {
+			v.Entries = append(v.Entries, e)
+		} else {
+			v.More++
+		}
+	}
+	if mode == "add" {
+		for _, info := range a.Docs.List() {
+			if direct[info.ID] || !a.can(actor, acl.Object{Doc: info.ID}, acl.Read) || !match(info.ID, info.Meta.Title) {
+				continue
+			}
+			e := DocEntry{Doc: info.ID, Title: info.Meta.Title}
+			for _, s := range a.docSections(actor, info.ID) {
+				if !direct[info.ID+"#"+s.ID] {
+					e.Sections = append(e.Sections, s)
+				}
+			}
+			add(e)
+		}
+		return v, nil
+	}
+	// manage: 직접 든 항목을 문서별로 묶는다.
+	all, _ := a.Policy.DocGroupDocs(group)
+	for _, d := range all {
+		if !direct[d] {
+			v.Via++
+		}
+	}
+	byDoc := map[string]*DocEntry{}
+	var order []string
+	for _, item := range g.Docs { // 정렬되어 있다
+		d, sec, _ := strings.Cut(item, "#")
+		e := byDoc[d]
+		if e == nil {
+			e = &DocEntry{Doc: d}
+			if info, ok := a.Docs.Get(d); ok && a.can(actor, acl.Object{Doc: d}, acl.Read) {
+				e.Title = info.Meta.Title
+			}
+			byDoc[d] = e
+			order = append(order, d)
+		}
+		if sec == "" {
+			e.Whole = true
+		} else {
+			e.Sections = append(e.Sections, DocSection{ID: sec})
+		}
+	}
+	for _, d := range order {
+		e := byDoc[d]
+		if !match(e.Doc, e.Title) {
+			continue
+		}
+		if len(e.Sections) > 0 { // 읽을 수 있는 단락이면 제목을 붙인다
+			titles := map[string]DocSection{}
+			for _, s := range a.docSections(actor, d) {
+				titles[s.ID] = s
+			}
+			for i, s := range e.Sections {
+				if t, ok := titles[s.ID]; ok {
+					e.Sections[i] = t
+				}
+			}
+		}
+		add(*e)
+	}
+	return v, nil
+}
+
+// SetDocGroupMembers 는 문서·단락(items: "문서" 또는 "문서#단락")을 문서 그룹에 한꺼번에 넣거나(add) 뺀다.
+// 그룹 정의를 한 번에 바꾸므로 PutDocGroup 과 같은 검사(가상 문서 dgroup 단락 W, 늘어난 문서에 그 그룹을 범위로
+// 쓰는 프리셋의 비트를 바꾸는 사람도 가질 것)를 거치고, 안 되면 아무것도 바뀌지 않는다. 기본 그룹 all 은 바꿀 수 없다.
+func (a *App) SetDocGroupMembers(c Client, actor, group string, items []string, add bool) error {
+	op := "remove"
+	if add {
+		op = "add"
+	}
+	err := func() error {
+		if group == acl.AllDocs || len(items) == 0 || len(items) > MaxGroupBatch {
+			return ErrBadRequest
+		}
+		g, ok := a.Policy.GetDocGroup(group)
+		if !ok {
+			return ErrUnknownGroup
+		}
+		for _, it := range items {
+			o, ok := acl.ParseObject(it)
+			if !ok || o.Doc == acl.VirtualDoc || o.String() != it {
+				return fmt.Errorf("%s: %w", it, ErrBadRequest)
+			}
+			if add && !a.Docs.Exists(o.Doc) {
+				return fmt.Errorf("%s: %w", it, doc.ErrNotFound)
+			}
+		}
+		if add {
+			for _, it := range items {
+				if !slices.Contains(g.Docs, it) {
+					g.Docs = append(g.Docs, it)
+				}
+			}
+		} else {
+			g.Docs = slices.DeleteFunc(g.Docs, func(d string) bool { return slices.Contains(items, d) })
+		}
+		return a.PutDocGroup(c, actor, g)
+	}()
+	a.audit(audit.Entry{Actor: actor, Action: "acl.dgroup.members", Target: group, Detail: fmt.Sprintf("%s %d", op, len(items)), Result: result(err), Net: c.net()})
+	return err
 }

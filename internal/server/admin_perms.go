@@ -92,6 +92,19 @@ func (s *Server) adminStructure(w http.ResponseWriter, r *http.Request, rc reqCt
 		}
 		redirect(w, r, "/w/system:acl?gm="+url.QueryEscape(id)+"&gmode="+mode+"#h-members", "done")
 		return
+	case "dmembers":
+		// 문서 그룹 문서 메뉴: 고른 문서·단락(d 여러 개: "문서" 또는 "문서#단락")을 그룹에 넣거나 뺀다.
+		add := r.FormValue("op") == "add"
+		if err := s.a.SetDocGroupMembers(rc.c, actor, id, r.Form["d"], add); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		mode := "manage"
+		if add {
+			mode = "add"
+		}
+		redirect(w, r, "/w/system:acl?dm="+url.QueryEscape(id)+"&dmode="+mode+"#h-dmembers", "done")
+		return
 	case "ugroup":
 		if del {
 			err = s.a.DeleteUserGroup(rc.c, actor, id)

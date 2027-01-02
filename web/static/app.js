@@ -25,13 +25,36 @@
     const boxes = () => form.querySelectorAll(".mb-checklist input[type=checkbox]");
     const update = () => {
       const n = Array.from(boxes()).filter((c) => c.checked).length;
-      for (const el of form.querySelectorAll(".mb-selcount")) el.textContent = M("members.selected", "%d명 선택", n);
+      const label = form.dataset.checklist === "docs" ? M("dmembers.selected", "%d개 선택", n) : M("members.selected", "%d명 선택", n);
+      for (const el of form.querySelectorAll(".mb-selcount")) el.textContent = label;
       for (const b of form.querySelectorAll("button[data-needs-selection]")) b.disabled = n === 0;
     };
+    // 모두 선택은 항목(문서·사용자)만 고른다. 펼친 단락(data-sub)은 따로 고른다. 선택 해제는 모두 푼다.
     for (const btn of form.querySelectorAll("button[data-check]")) {
       btn.addEventListener("click", () => {
-        for (const c of boxes()) c.checked = btn.dataset.check === "all";
+        for (const c of boxes()) {
+          if (btn.dataset.check === "none") c.checked = false;
+          else if (!c.hasAttribute("data-sub")) c.checked = true;
+        }
         update();
+      });
+    }
+    // 항목 펼치기(문서의 단락 목록): 한쪽 끝의 삼각형 단추. 스크립트가 없으면 단락이 늘 펼쳐져 있다.
+    const expandButtons = () => form.querySelectorAll("button.mb-expand");
+    const setOpen = (btn, open) => {
+      const target = document.getElementById(btn.getAttribute("aria-controls"));
+      if (!target) return;
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+      target.classList.toggle("mb-open", open);
+    };
+    for (const btn of expandButtons()) {
+      btn.addEventListener("click", () => setOpen(btn, btn.getAttribute("aria-expanded") !== "true"));
+    }
+    for (const btn of form.querySelectorAll("button[data-expand]")) {
+      btn.addEventListener("click", () => {
+        const all = Array.from(expandButtons());
+        const open = all.some((b) => b.getAttribute("aria-expanded") !== "true");
+        for (const b of all) setOpen(b, open);
       });
     }
     form.addEventListener("change", update);
